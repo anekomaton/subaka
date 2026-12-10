@@ -741,14 +741,24 @@ export function srtTimeToSeconds(timeStr: string): number {
   const parts = normalized.split(/[:.]/);
   const nums = parts.map((p) => parseFloat(p) || 0);
 
+  const parseFraction = (rawFrac: string): number => {
+    const digits = rawFrac.replace(/\D/g, '');
+    if (!digits) return 0;
+    return parseInt(digits, 10) / Math.pow(10, digits.length);
+  };
+
   if (parts.length === 1) {
     return isNaN(nums[0]) ? 0 : Math.max(0, nums[0]);
   }
 
   if (parts.length === 2) {
+    if (!clean.includes(':')) {
+      const val = parseFloat(normalized);
+      return isNaN(val) ? 0 : Math.max(0, val);
+    }
     const mins = nums[0];
     const secs = nums[1];
-    if (secs > 59) return Math.max(0, mins + secs / 1000);
+    if (secs > 59) return Math.max(0, mins + parseFraction(parts[1]));
     return Math.max(0, mins * 60 + secs);
   }
 
@@ -757,10 +767,11 @@ export function srtTimeToSeconds(timeStr: string): number {
     const p1 = nums[1];
     const p2 = nums[2];
 
-    const isMillisecondThirdPart = p2 > 59 || (parts[2].length === 3 && p0 < 60 && p1 < 60);
+    const hasColonThenFraction = /^\d+:\d+[.,]\d*$/.test(clean);
+    const isMillisecondThirdPart = hasColonThenFraction || p2 > 59 || (parts[2].length === 3 && p0 < 60 && p1 < 60);
 
     if (isMillisecondThirdPart) {
-      const ms = p2 >= 100 ? p2 / 1000 : p2 >= 10 ? p2 / 100 : p2 / 10;
+      const ms = parseFraction(parts[2]);
       return Math.max(0, p0 * 60 + p1 + ms);
     }
 
@@ -771,7 +782,7 @@ export function srtTimeToSeconds(timeStr: string): number {
     const h = nums[0];
     const m = nums[1];
     const s = nums[2];
-    const ms = nums[3] >= 100 ? nums[3] / 1000 : nums[3] >= 10 ? nums[3] / 100 : nums[3] / 10;
+    const ms = parseFraction(parts[3]);
     return Math.max(0, h * 3600 + m * 60 + s + ms);
   }
 

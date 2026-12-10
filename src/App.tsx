@@ -949,6 +949,8 @@ export default function App() {
   const cancelProofreadingRef = React.useRef(false);
   const proofreadAbortControllerRef = React.useRef<AbortController | null>(null);
   const [isConvertingPhoneticsAll, setIsConvertingPhoneticsAll] = useState(false);
+  const cancelPhoneticsRef = React.useRef(false);
+  const phoneticsAbortControllerRef = React.useRef<AbortController | null>(null);
   const isClearingWorkspaceRef = React.useRef(false);
 
   // GrammarDB Deployment & Ready Status tracking
@@ -3596,13 +3598,19 @@ export default function App() {
       return;
     }
 
+    cancelPhoneticsRef.current = false;
+    const abortController = new AbortController();
+    phoneticsAbortControllerRef.current = abortController;
     setIsConvertingPhoneticsAll(true);
     addToast("Канвертацыя картак арыгіналу ў школьную транскрыпцыю...", "info");
 
     try {
       const results = await batchConvertPhonetics(
-        itemsToConvert.map((sub) => ({ id: sub.id, text: stripSrtTags(sub.text || "").trim() }))
+        itemsToConvert.map((sub) => ({ id: sub.id, text: stripSrtTags(sub.text || "").trim() })),
+        abortController.signal
       );
+
+      if (cancelPhoneticsRef.current) return;
 
       const phoneticMap = new Map<string | number, string>();
       for (const res of results) {
@@ -3623,21 +3631,35 @@ export default function App() {
 
       addToast(`Паспяхова канвертавана ${phoneticMap.size} картак у школьную транскрыпцыю!`, "success");
     } catch (err: any) {
-      console.error("Batch phonetics conversion failed:", err);
-      // Fallback: канвертуем лакальна з дапамогай BelG2P / enG2P
-      setSubtitles((prev) =>
-        prev.map((sub) => {
-          const raw = stripSrtTags(sub.text || "").trim();
-          if (raw) {
-            return { ...sub, translatedText: convertPhoneticsLocal(raw) };
-          }
-          return sub;
-        })
-      );
-      addToast("Карткі канвертаваны ў школьную транскрыпцыю", "success");
+      if (err?.name === 'AbortError' || cancelPhoneticsRef.current) {
+        // Handled via handleCancelPhonetics
+      } else {
+        console.error("Batch phonetics conversion failed:", err);
+        // Fallback: канвертуем лакальна з дапамогай BelG2P / enG2P
+        setSubtitles((prev) =>
+          prev.map((sub) => {
+            const raw = stripSrtTags(sub.text || "").trim();
+            if (raw) {
+              return { ...sub, translatedText: convertPhoneticsLocal(raw) };
+            }
+            return sub;
+          })
+        );
+        addToast("Карткі канвертаваны ў школьную транскрыпцыю", "success");
+      }
     } finally {
       setIsConvertingPhoneticsAll(false);
+      phoneticsAbortControllerRef.current = null;
     }
+  };
+
+  const handleCancelPhonetics = () => {
+    cancelPhoneticsRef.current = true;
+    if (phoneticsAbortControllerRef.current) {
+      phoneticsAbortControllerRef.current.abort();
+    }
+    setIsConvertingPhoneticsAll(false);
+    addToast("Фанетычная канвертацыя спынена карыстальнікам.", "info");
   };
 
   // Clear workspace
@@ -3649,9 +3671,9 @@ export default function App() {
     handleCancelTranscribe();
     handleCancelSynthesizeAll();
     handleCancelProofread();
+    handleCancelPhonetics();
     terminateFFmpegWorker();
 
-    setIsConvertingPhoneticsAll(false);
     setIsAudioProcessing(false);
     setIsMergingFull(false);
 
@@ -4568,6 +4590,7 @@ export default function App() {
         onCancelProofread={handleCancelProofread}
         isProofreadingTranslation={isProofreadingTranslation}
         onBatchConvertPhonetics={handleBatchConvertPhonetics}
+        onCancelPhonetics={handleCancelPhonetics}
         isConvertingPhoneticsAll={isConvertingPhoneticsAll}
         onOpenTranscribeModal={() => {
           setIsSubtitleTrackModalOpen(true);

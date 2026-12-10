@@ -2213,8 +2213,9 @@ function TimelinePlayerComponent({
                 <span className="text-[10px] font-bold font-mono px-0.5">{subtitleFontSize}px</span>
                 <div className="flex flex-col border-l border-slate-700/40 pl-0.5">
                   <button
-                    onClick={() => setSubtitleFontSize((prev) => Math.min(36, prev + 1))}
-                    className={`p-px rounded transition-colors ${
+                    onClick={() => setSubtitleFontSize((prev) => Math.min(42, prev + 1))}
+                    disabled={subtitleFontSize >= 42}
+                    className={`p-px rounded transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
                       theme === 'dark' ? 'text-slate-400 hover:text-amber-400 hover:bg-slate-700' : 'text-slate-600 hover:text-amber-600 hover:bg-slate-200'
                     }`}
                     title="Павялічыць памер субцітраў"

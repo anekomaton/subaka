@@ -382,14 +382,21 @@ export async function getPhoneticTranscription(text: string): Promise<string> {
  * Усе карткі праходзяць праз поўную базу GrammarDB і BelG2P на серверы.
  */
 export async function batchConvertPhonetics(
-  entries: { id: string | number; text: string }[]
+  entries: { id: string | number; text: string }[],
+  signal?: AbortSignal
 ): Promise<{ id: string | number; phonetic: string; stressed?: string }[]> {
   if (!entries || entries.length === 0) return [];
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
 
   // 1. Desktop mode: use native local GrammarDB SQLite directly for each card
   if (isTauriDesktop()) {
     const results = [];
     for (const entry of entries) {
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
       const raw = (entry.text || '').trim();
       if (!raw) {
         results.push({ id: entry.id, phonetic: '' });
@@ -417,7 +424,8 @@ export async function batchConvertPhonetics(
     const res = await fetch('/api/phonetics', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entries })
+      body: JSON.stringify({ entries }),
+      signal,
     });
 
     if (res.ok) {
@@ -430,7 +438,10 @@ export async function batchConvertPhonetics(
         }));
       }
     }
-  } catch (e) {
+  } catch (e: any) {
+    if (signal?.aborted || e?.name === 'AbortError') {
+      throw e;
+    }
     console.warn('Batch phonetics API call fallback to local G2P:', e);
   }
 

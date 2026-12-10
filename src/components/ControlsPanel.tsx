@@ -34,6 +34,7 @@ interface ControlsPanelProps {
   onCancelProofread?: () => void;
   isProofreadingTranslation?: boolean;
   onBatchConvertPhonetics?: () => void;
+  onCancelPhonetics?: () => void;
   isConvertingPhoneticsAll?: boolean;
   onOpenTranscribeModal?: () => void;
   onTranscribe?: (engineChoice?: string, modelChoice?: string, targetTrackNum?: number, isExternalTrack?: boolean) => void;
@@ -73,6 +74,7 @@ export default function ControlsPanel({
   onCancelProofread,
   isProofreadingTranslation = false,
   onBatchConvertPhonetics,
+  onCancelPhonetics,
   isConvertingPhoneticsAll = false,
   onOpenTranscribeModal,
   onTranscribe,
@@ -91,8 +93,20 @@ export default function ControlsPanel({
   const clearMenuRef = useRef<HTMLDivElement>(null);
   const [menuPosition, setMenuPosition] = useState<{ bottom: number; left: number } | null>(null);
 
+  const [isProcessMenuOpen, setIsProcessMenuOpen] = useState(false);
+  const processButtonRef = useRef<HTMLButtonElement>(null);
+  const processMenuRef = useRef<HTMLDivElement>(null);
+  const [processMenuPosition, setProcessMenuPosition] = useState<{ bottom: number; left: number } | null>(null);
+
+  const [isExtraMenuOpen, setIsExtraMenuOpen] = useState(false);
+  const extraButtonRef = useRef<HTMLButtonElement>(null);
+  const extraMenuRef = useRef<HTMLDivElement>(null);
+  const [extraMenuPosition, setExtraMenuPosition] = useState<{ bottom: number; right: number } | null>(null);
+
   const toggleClearMenu = (e: React.MouseEvent) => {
     e.stopPropagation();
+    setIsProcessMenuOpen(false);
+    setIsExtraMenuOpen(false);
     if (isClearMenuOpen) {
       setIsClearMenuOpen(false);
       return;
@@ -106,22 +120,66 @@ export default function ControlsPanel({
     }
   };
 
+  const toggleProcessMenu = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIsClearMenuOpen(false);
+    setIsExtraMenuOpen(false);
+    if (isProcessMenuOpen) {
+      setIsProcessMenuOpen(false);
+      return;
+    }
+    if (processButtonRef.current) {
+      const rect = processButtonRef.current.getBoundingClientRect();
+      const bottom = Math.max(8, window.innerHeight - rect.top + 6);
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - 185));
+      setProcessMenuPosition({ bottom, left });
+      setIsProcessMenuOpen(true);
+    }
+  };
+
+  const toggleExtraMenu = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIsClearMenuOpen(false);
+    setIsProcessMenuOpen(false);
+    if (isExtraMenuOpen) {
+      setIsExtraMenuOpen(false);
+      return;
+    }
+    if (extraButtonRef.current) {
+      const rect = extraButtonRef.current.getBoundingClientRect();
+      const bottom = Math.max(8, window.innerHeight - rect.top + 6);
+      const right = Math.max(8, window.innerWidth - rect.right);
+      setExtraMenuPosition({ bottom, right });
+      setIsExtraMenuOpen(true);
+    }
+  };
+
   useEffect(() => {
-    if (!isClearMenuOpen) return;
+    if (!isClearMenuOpen && !isProcessMenuOpen && !isExtraMenuOpen) return;
 
     const handleDocumentClick = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (clearButtonRef.current && clearButtonRef.current.contains(target)) {
-        return;
-      }
-      if (clearMenuRef.current && clearMenuRef.current.contains(target)) {
+      if (
+        (clearButtonRef.current && clearButtonRef.current.contains(target)) ||
+        (clearMenuRef.current && clearMenuRef.current.contains(target)) ||
+        (processButtonRef.current && processButtonRef.current.contains(target)) ||
+        (processMenuRef.current && processMenuRef.current.contains(target)) ||
+        (extraButtonRef.current && extraButtonRef.current.contains(target)) ||
+        (extraMenuRef.current && extraMenuRef.current.contains(target))
+      ) {
         return;
       }
       setIsClearMenuOpen(false);
+      setIsProcessMenuOpen(false);
+      setIsExtraMenuOpen(false);
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsClearMenuOpen(false);
+      if (e.key === 'Escape') {
+        setIsClearMenuOpen(false);
+        setIsProcessMenuOpen(false);
+        setIsExtraMenuOpen(false);
+      }
     };
 
     const timer = setTimeout(() => {
@@ -134,7 +192,7 @@ export default function ControlsPanel({
       document.removeEventListener('click', handleDocumentClick);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isClearMenuOpen]);
+  }, [isClearMenuOpen, isProcessMenuOpen, isExtraMenuOpen]);
 
   const handleShiftClick = () => {
     const ms = parseFloat(shiftValue);
@@ -329,7 +387,7 @@ export default function ControlsPanel({
               )}
             </div>
 
-            {/* Translate all (перакласці ўсё) */}
+            {/* Process combined button ("апрацаваць") */}
             {isTranslatingAll ? (
               <button
                 type="button"
@@ -344,27 +402,7 @@ export default function ControlsPanel({
                 <Square className={`h-2.5 w-2.5 shrink-0 animate-pulse ${theme === 'dark' ? 'text-red-400 fill-red-400' : 'text-white fill-white'}`} />
                 спыніць пераклад
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onTranslateAll}
-                disabled={!hasSubtitles}
-                className={`py-1 px-1.5 text-[9.5px] font-bold rounded-md border transition-all flex items-center gap-1 shrink-0 whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed ${
-                  !hasSubtitles
-                    ? 'border-transparent text-slate-500 cursor-not-allowed'
-                    : theme === 'dark'
-                      ? 'text-purple-300 hover:text-purple-200 bg-purple-500/15 hover:bg-purple-500/25 border-purple-500/30 cursor-pointer'
-                      : 'text-purple-900 hover:text-purple-950 bg-purple-100 hover:bg-purple-200 border-purple-300 font-bold cursor-pointer'
-                }`}
-                title="Перакласці ўсе субцітры на беларускую мову праз Gemini"
-              >
-                <Sparkles className={`h-2.5 w-2.5 shrink-0 ${!hasSubtitles ? 'text-slate-500' : 'text-purple-400'}`} />
-                перакласці ўсё
-              </button>
-            )}
-
-            {/* Proofread translation */}
-            {isProofreadingTranslation ? (
+            ) : isProofreadingTranslation ? (
               <button
                 type="button"
                 onClick={onCancelProofread}
@@ -378,58 +416,140 @@ export default function ControlsPanel({
                 <Square className={`h-2.5 w-2.5 shrink-0 animate-pulse ${theme === 'dark' ? 'text-red-400 fill-red-400' : 'text-white fill-white'}`} />
                 спыніць праверку
               </button>
-            ) : (
+            ) : isConvertingPhoneticsAll ? (
               <button
                 type="button"
-                onClick={onProofreadTranslation}
-                disabled={!hasSubtitles}
-                className={`py-1 px-1.5 text-[9.5px] font-bold rounded-md border disabled:opacity-30 disabled:cursor-not-allowed text-center transition-all cursor-pointer whitespace-nowrap flex items-center gap-1 shrink-0 ${
-                  isAllProofread
-                    ? theme === 'dark'
-                      ? 'bg-slate-800/80 text-slate-400 border-slate-700/80 hover:bg-slate-700/80 hover:text-slate-300'
-                      : 'bg-slate-200/90 text-slate-500 border-slate-300 hover:bg-slate-300 hover:text-slate-700'
-                    : theme === 'dark'
-                      ? 'text-purple-300 hover:text-purple-200 bg-purple-500/15 hover:bg-purple-500/25 border-purple-500/30'
-                      : 'text-purple-900 hover:text-purple-950 bg-purple-100 hover:bg-purple-200 border-purple-300 font-bold'
+                onClick={onCancelPhonetics}
+                className={`py-1 px-1.5 text-[9.5px] font-bold rounded-md border transition-all flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap shadow-sm ${
+                  theme === 'dark'
+                    ? 'bg-red-950/80 hover:bg-red-900 border-red-500/50 text-red-300'
+                    : 'bg-red-600 hover:bg-red-700 text-white border-red-700 shadow-md ring-1 ring-red-400/30'
                 }`}
-                title={
-                  isAllProofread
-                    ? "Праверана AI: усе карткі апрацаваны (націсніце, каб пераправерыць)"
-                    : "Праверыць беларускі пераклад і выправіць арфаграфію і граматыку AI"
-                }
+                title="Спыніць фанетычную канвертацыю"
               >
-                <Sparkles className={`h-2.5 w-2.5 shrink-0 ${isAllProofread ? 'text-slate-400' : 'text-purple-400'}`} />
-                праверыць пераклад
+                <Square className={`h-2.5 w-2.5 shrink-0 animate-pulse ${theme === 'dark' ? 'text-red-400 fill-red-400' : 'text-white fill-white'}`} />
+                спыніць канвертацыю
               </button>
-            )}
+            ) : (
+              <div className="relative shrink-0">
+                <button
+                  ref={processButtonRef}
+                  type="button"
+                  onClick={toggleProcessMenu}
+                  disabled={!hasSubtitles}
+                  className={`py-1 px-2 text-[9.5px] font-bold rounded-md border transition-all flex items-center gap-1 shrink-0 whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed ${
+                    !hasSubtitles
+                      ? 'border-transparent text-slate-500 cursor-not-allowed'
+                      : theme === 'dark'
+                        ? `text-purple-300 hover:text-purple-200 bg-purple-500/15 hover:bg-purple-500/25 border-purple-500/30 cursor-pointer ${isProcessMenuOpen ? 'ring-1 ring-purple-500/60 bg-purple-500/25' : ''}`
+                        : `text-purple-900 hover:text-purple-950 bg-purple-100 hover:bg-purple-200 border-purple-300 font-bold cursor-pointer ${isProcessMenuOpen ? 'ring-1 ring-purple-400/60 bg-purple-200' : ''}`
+                  }`}
+                  title="Апрацаваць субцітры: перакласці, праверыць пераклад або канвертаваць у арфаэпію"
+                >
+                  <Sparkles className={`h-2.5 w-2.5 shrink-0 ${!hasSubtitles ? 'text-slate-500' : 'text-purple-400'}`} />
+                  <span>апрацаваць</span>
+                  <ChevronDown className={`h-2.5 w-2.5 transition-transform duration-150 ${isProcessMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
 
-            {/* 1.3. Batch Convert Phonetics */}
-            <button
-              type="button"
-              onClick={onBatchConvertPhonetics}
-              disabled={!hasSubtitles || isConvertingPhoneticsAll || isTranscribing}
-              className={`py-1 px-1.5 text-[9.5px] font-bold leading-[14.25px] rounded-md border transition-all flex items-center gap-1 shadow-sm shrink-0 ${
-                !hasSubtitles
-                  ? 'bg-slate-900/50 text-slate-600 border-slate-800/40 cursor-not-allowed opacity-40'
-                  : isConvertingPhoneticsAll
-                    ? 'bg-indigo-950/60 border-indigo-800/80 text-indigo-300 animate-pulse cursor-pointer'
-                    : theme === 'dark'
-                      ? 'text-indigo-300 hover:text-indigo-200 bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-500/30 cursor-pointer'
-                      : 'text-indigo-900 hover:text-indigo-950 bg-indigo-100 hover:bg-indigo-200 border-indigo-300 font-bold cursor-pointer'
-              }`}
-              title={
-                !hasSubtitles
-                  ? "Дадайце або загрузіце субцітры для канвертацыі"
-                  : "Канвертаваць усе карткі арыгіналу ў школьную транскрыпцыю. Як чуецца - так не пішацца. І як пішацца - так НЯ чуецца."
-              }
-            >
-              {isConvertingPhoneticsAll ? (
-                <RefreshCw className="h-2.5 w-2.5 animate-spin text-indigo-400 shrink-0" />
-              ) : (
-                <AudioLines className={`h-2.5 w-2.5 shrink-0 ${!hasSubtitles ? 'text-slate-600' : 'text-indigo-400'}`} />
-              )}
-              арфаэпія
-            </button>
+                {isProcessMenuOpen && processMenuPosition && createPortal(
+                  <div
+                    ref={processMenuRef}
+                    style={{
+                      position: 'fixed',
+                      bottom: `${processMenuPosition.bottom}px`,
+                      left: `${processMenuPosition.left}px`,
+                      zIndex: 99999,
+                    }}
+                    className={`min-w-[165px] rounded-lg shadow-2xl border p-1 flex flex-col gap-1 animate-in fade-in zoom-in-95 duration-75 select-none ${
+                      theme === 'dark'
+                        ? 'bg-slate-900 border-slate-750 text-slate-200 shadow-black/80'
+                        : 'bg-white border-slate-200 text-slate-800 shadow-slate-400/50'
+                    }`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {/* Top item: перакласці ўсё */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsProcessMenuOpen(false);
+                        onTranslateAll?.();
+                      }}
+                      disabled={!hasSubtitles}
+                      className={`w-full text-left px-2.5 py-1.5 text-[9.5px] font-bold rounded-md border flex items-center gap-1.5 transition-all whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed ${
+                        !hasSubtitles
+                          ? 'border-transparent text-slate-500 cursor-not-allowed'
+                          : theme === 'dark'
+                            ? 'text-purple-300 hover:text-purple-200 bg-purple-500/15 hover:bg-purple-500/25 border-purple-500/30 cursor-pointer'
+                            : 'text-purple-900 hover:text-purple-950 bg-purple-100 hover:bg-purple-200 border-purple-300 cursor-pointer'
+                      }`}
+                      title="Перакласці ўсе субцітры на беларускую мову праз Gemini"
+                    >
+                      <Sparkles className={`h-2.5 w-2.5 shrink-0 ${!hasSubtitles ? 'text-slate-500' : 'text-purple-400'}`} />
+                      <span>перакласці ўсё</span>
+                    </button>
+
+                    {/* Middle item: праверыць пераклад */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsProcessMenuOpen(false);
+                        onProofreadTranslation?.();
+                      }}
+                      disabled={!hasSubtitles}
+                      className={`w-full text-left px-2.5 py-1.5 text-[9.5px] font-bold rounded-md border flex items-center gap-1.5 transition-all whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed ${
+                        isAllProofread
+                          ? theme === 'dark'
+                            ? 'bg-slate-800/80 text-slate-400 border-slate-700/80 hover:bg-slate-700/80 hover:text-slate-300 cursor-pointer'
+                            : 'bg-slate-200/90 text-slate-500 border-slate-300 hover:bg-slate-300 hover:text-slate-700 cursor-pointer'
+                          : theme === 'dark'
+                            ? 'text-purple-300 hover:text-purple-200 bg-purple-500/15 hover:bg-purple-500/25 border-purple-500/30 cursor-pointer'
+                            : 'text-purple-900 hover:text-purple-950 bg-purple-100 hover:bg-purple-200 border-purple-300 cursor-pointer'
+                      }`}
+                      title={
+                        isAllProofread
+                          ? "Праверана AI: усе карткі апрацаваны (націсніце, каб пераправерыць)"
+                          : "Праверыць беларускі пераклад і выправіць арфаграфію і граматыку AI"
+                      }
+                    >
+                      <Sparkles className={`h-2.5 w-2.5 shrink-0 ${isAllProofread ? 'text-slate-400' : 'text-purple-400'}`} />
+                      <span>праверыць пераклад</span>
+                    </button>
+
+                    {/* Bottom item: арфаэпія */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsProcessMenuOpen(false);
+                        onBatchConvertPhonetics?.();
+                      }}
+                      disabled={!hasSubtitles || isConvertingPhoneticsAll || isTranscribing}
+                      className={`w-full text-left px-2.5 py-1.5 text-[9.5px] font-bold leading-[14.25px] rounded-md border flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                        !hasSubtitles
+                          ? 'bg-slate-900/50 text-slate-600 border-slate-800/40 cursor-not-allowed opacity-40'
+                          : isConvertingPhoneticsAll
+                            ? 'bg-indigo-950/60 border-indigo-800/80 text-indigo-300 animate-pulse cursor-pointer'
+                            : theme === 'dark'
+                              ? 'text-indigo-300 hover:text-indigo-200 bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-500/30 cursor-pointer'
+                              : 'text-indigo-900 hover:text-indigo-950 bg-indigo-100 hover:bg-indigo-200 border-indigo-300 cursor-pointer'
+                      }`}
+                      title={
+                        !hasSubtitles
+                          ? "Дадайце або загрузіце субцітры для канвертацыі"
+                          : "Канвертаваць усе карткі арыгіналу ў школьную транскрыпцыю. Як чуецца - так не пішацца. І як пішацца - так НЯ чуецца."
+                      }
+                    >
+                      {isConvertingPhoneticsAll ? (
+                        <RefreshCw className="h-2.5 w-2.5 animate-spin text-indigo-400 shrink-0" />
+                      ) : (
+                        <AudioLines className={`h-2.5 w-2.5 shrink-0 ${!hasSubtitles ? 'text-slate-600' : 'text-indigo-400'}`} />
+                      )}
+                      <span>арфаэпія</span>
+                    </button>
+                  </div>,
+                  document.body
+                )}
+              </div>
+            )}
           </div>
 
           {/* 2. Center: Generation Progress Status */}
@@ -476,9 +596,8 @@ export default function ControlsPanel({
             </div>
           )}
 
-          {/* 3. Right Side: Under Player (Subtitle Generation Buttons & Voice Selector) */}
+          {/* 3. Right Side: Combined Extra Button ("дадаткова") */}
           <div className="flex flex-wrap items-center justify-start lg:justify-end gap-1.5 md:gap-2 shrink-0 max-w-full">
-            {/* Transcribe / Create Subtitles (.srt) button */}
             {(() => {
               const isTranscribeDisabled = isTranscribing || !mediaFileName || isAudioProcessing || (mediaLoadingProgress !== null && mediaLoadingProgress < 100);
               let transcribeTitle = "Стварыць субцітры з медыяфайла";
@@ -494,6 +613,7 @@ export default function ControlsPanel({
                 return (
                   <button
                     id="transcribe-btn-bottom"
+                    type="button"
                     onClick={onCancelTranscribe}
                     className={`py-1 px-1.5 text-[9.5px] font-bold rounded-md border transition-all flex items-center gap-1 shadow cursor-pointer whitespace-nowrap shrink-0 ${
                       theme === 'dark'
@@ -508,69 +628,121 @@ export default function ControlsPanel({
                 );
               }
 
-              return (
-                <div className="flex items-center gap-1.5 shrink-0">
+              if (isSynthesizingAll) {
+                return (
                   <button
-                    id="transcribe-server-btn"
-                    onClick={() => {
-                      if (onOpenTranscribeModal) {
-                        onOpenTranscribeModal();
-                      } else {
-                        onTranscribe?.();
-                      }
-                    }}
-                    disabled={isTranscribeDisabled}
-                    className={`py-1 px-1.5 text-[9.5px] font-bold rounded-md border transition-all flex items-center gap-1 shrink-0 whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed ${
-                      isTranscribeDisabled
+                    type="button"
+                    onClick={onCancelSynthesizeAll}
+                    className={`py-1 px-1.5 text-[9.5px] font-bold rounded-md border transition-all flex items-center gap-1 shadow-sm cursor-pointer whitespace-nowrap shrink-0 ${
+                      theme === 'dark'
+                        ? 'bg-red-950/80 hover:bg-red-900 border-red-500/50 text-red-300'
+                        : 'bg-red-600 hover:bg-red-700 text-white border-red-700 shadow-md ring-1 ring-red-400/30'
+                    }`}
+                    title="Спыніць працэс агучвання"
+                  >
+                    <Square className={`h-2.5 w-2.5 shrink-0 animate-pulse ${theme === 'dark' ? 'text-red-400 fill-red-400' : 'text-white fill-white'}`} />
+                    спыніць агучку
+                  </button>
+                );
+              }
+
+              const isExtraDisabled = isTranscribeDisabled && !hasSubtitles;
+
+              return (
+                <div className="relative shrink-0">
+                  <button
+                    ref={extraButtonRef}
+                    type="button"
+                    onClick={toggleExtraMenu}
+                    disabled={isExtraDisabled}
+                    className={`py-1 px-2 text-[9.5px] font-bold rounded-md border transition-all flex items-center gap-1 shrink-0 whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed ${
+                      isExtraDisabled
                         ? 'bg-slate-800/40 text-slate-500 border-slate-700/40 cursor-not-allowed opacity-40'
                         : theme === 'dark'
-                          ? 'text-purple-300 hover:text-purple-200 bg-purple-500/15 hover:bg-purple-500/25 border-purple-500/30 cursor-pointer'
-                          : 'text-purple-900 hover:text-purple-950 bg-purple-100 hover:bg-purple-200 border-purple-300 font-bold cursor-pointer'
+                          ? `text-purple-300 hover:text-purple-200 bg-purple-500/15 hover:bg-purple-500/25 border-purple-500/30 cursor-pointer ${isExtraMenuOpen ? 'ring-1 ring-purple-500/60 bg-purple-500/25' : ''}`
+                          : `text-purple-900 hover:text-purple-950 bg-purple-100 hover:bg-purple-200 border-purple-300 font-bold cursor-pointer ${isExtraMenuOpen ? 'ring-1 ring-purple-400/60 bg-purple-200' : ''}`
                     }`}
-                    title={transcribeTitle}
+                    title="Дадатковыя дзеянні: генераваць субцітры або агучыць усе карткі"
                   >
                     {isAudioProcessing ? (
                       <RefreshCw className="h-2.5 w-2.5 shrink-0 text-amber-400 animate-spin" />
                     ) : (
-                      <Sparkles className={`h-2.5 w-2.5 shrink-0 ${isTranscribeDisabled ? 'text-slate-500' : 'text-purple-400'}`} />
+                      <Sparkles className={`h-2.5 w-2.5 shrink-0 ${isExtraDisabled ? 'text-slate-500' : 'text-purple-400'}`} />
                     )}
-                    {isAudioProcessing ? "Апрацоўка дарожкі..." : "генераваць субцітры"}
+                    <span>дадаткова</span>
+                    <ChevronDown className={`h-2.5 w-2.5 transition-transform duration-150 ${isExtraMenuOpen ? 'rotate-180' : ''}`} />
                   </button>
+
+                  {isExtraMenuOpen && extraMenuPosition && createPortal(
+                    <div
+                      ref={extraMenuRef}
+                      style={{
+                        position: 'fixed',
+                        bottom: `${extraMenuPosition.bottom}px`,
+                        right: `${extraMenuPosition.right}px`,
+                        zIndex: 99999,
+                      }}
+                      className={`min-w-[165px] rounded-lg shadow-2xl border p-1 flex flex-col gap-1 animate-in fade-in zoom-in-95 duration-75 select-none ${
+                        theme === 'dark'
+                          ? 'bg-slate-900 border-slate-750 text-slate-200 shadow-black/80'
+                          : 'bg-white border-slate-200 text-slate-800 shadow-slate-400/50'
+                      }`}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        id="transcribe-server-btn"
+                        type="button"
+                        onClick={() => {
+                          setIsExtraMenuOpen(false);
+                          if (onOpenTranscribeModal) {
+                            onOpenTranscribeModal();
+                          } else {
+                            onTranscribe?.();
+                          }
+                        }}
+                        disabled={isTranscribeDisabled}
+                        className={`w-full text-left px-2.5 py-1.5 text-[9.5px] font-bold rounded-md border flex items-center gap-1.5 transition-all whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed ${
+                          isTranscribeDisabled
+                            ? 'bg-slate-800/40 text-slate-500 border-slate-700/40 cursor-not-allowed opacity-40'
+                            : theme === 'dark'
+                              ? 'text-purple-300 hover:text-purple-200 bg-purple-500/15 hover:bg-purple-500/25 border-purple-500/30 cursor-pointer'
+                              : 'text-purple-900 hover:text-purple-950 bg-purple-100 hover:bg-purple-200 border-purple-300 cursor-pointer'
+                        }`}
+                        title={transcribeTitle}
+                      >
+                        {isAudioProcessing ? (
+                          <RefreshCw className="h-2.5 w-2.5 shrink-0 text-amber-400 animate-spin" />
+                        ) : (
+                          <Sparkles className={`h-2.5 w-2.5 shrink-0 ${isTranscribeDisabled ? 'text-slate-500' : 'text-purple-400'}`} />
+                        )}
+                        <span>{isAudioProcessing ? "Апрацоўка дарожкі..." : "генераваць субцітры"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsExtraMenuOpen(false);
+                          onSynthesizeAll?.();
+                        }}
+                        disabled={!hasSubtitles}
+                        className={`w-full text-left px-2.5 py-1.5 text-[9.5px] font-bold rounded-md border flex items-center gap-1.5 transition-all whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed ${
+                          !hasSubtitles
+                            ? 'border-transparent text-slate-500 cursor-not-allowed'
+                            : theme === 'dark'
+                              ? 'bg-indigo-600/10 hover:bg-indigo-600/25 border-indigo-500/20 text-indigo-400 hover:text-indigo-300 cursor-pointer'
+                              : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-700 hover:text-indigo-900 cursor-pointer'
+                        }`}
+                        title="Агучыць усе перакладзеныя карткі"
+                      >
+                        <Volume2 className={`h-2.5 w-2.5 shrink-0 ${!hasSubtitles ? 'text-slate-500' : theme === 'dark' ? 'text-indigo-400' : 'text-indigo-700'}`} />
+                        <span>агучыць усё</span>
+                      </button>
+                    </div>,
+                    document.body
+                  )}
                 </div>
               );
             })()}
-
-            {/* Synthesize All button (moved to bottom controls) */}
-            {isSynthesizingAll ? (
-              <button
-                onClick={onCancelSynthesizeAll}
-                className={`py-1 px-1.5 text-[9.5px] font-bold rounded-md border transition-all flex items-center gap-1 shadow-sm cursor-pointer whitespace-nowrap shrink-0 ${
-                  theme === 'dark'
-                    ? 'bg-red-950/80 hover:bg-red-900 border-red-500/50 text-red-300'
-                    : 'bg-red-600 hover:bg-red-700 text-white border-red-700 shadow-md ring-1 ring-red-400/30'
-                }`}
-                title="Спыніць працэс агучвання"
-              >
-                <Square className={`h-2.5 w-2.5 shrink-0 animate-pulse ${theme === 'dark' ? 'text-red-400 fill-red-400' : 'text-white fill-white'}`} />
-                спыніць агучку
-              </button>
-            ) : (
-              <button
-                onClick={onSynthesizeAll}
-                disabled={!hasSubtitles}
-                className={`py-1 px-1.5 text-[9.5px] font-bold rounded-md border transition-all flex items-center gap-1 shrink-0 whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed ${
-                  !hasSubtitles
-                    ? 'border-transparent text-slate-500 cursor-not-allowed'
-                    : theme === 'dark'
-                      ? 'bg-indigo-600/10 hover:bg-indigo-600/25 border-indigo-500/20 text-indigo-400 hover:text-indigo-300 cursor-pointer'
-                      : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-700 hover:text-indigo-900 font-bold cursor-pointer'
-                }`}
-                title="Агучыць усе перакладзеныя карткі"
-              >
-                <Volume2 className={`h-2.5 w-2.5 shrink-0 ${!hasSubtitles ? 'text-slate-500' : theme === 'dark' ? 'text-indigo-400' : 'text-indigo-700'}`} />
-                агучыць усё
-              </button>
-            )}
           </div>
 
         </div>

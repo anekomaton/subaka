@@ -1239,6 +1239,15 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
     calcDurationStr(entry.startTime, entry.endTime)
   );
   const [isEditingDuration, setIsEditingDuration] = useState<boolean>(false);
+  const durationCancelRef = useRef<boolean>(false);
+
+  const [startTimeInput, setStartTimeInput] = useState<string>(entry.startTime);
+  const [isEditingStartTime, setIsEditingStartTime] = useState<boolean>(false);
+  const startCancelRef = useRef<boolean>(false);
+
+  const [endTimeInput, setEndTimeInput] = useState<string>(entry.endTime);
+  const [isEditingEndTime, setIsEditingEndTime] = useState<boolean>(false);
+  const endCancelRef = useRef<boolean>(false);
 
   // Sync duration string when entry timestamps change
   React.useEffect(() => {
@@ -1247,20 +1256,97 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
     }
   }, [entry.startTime, entry.endTime, isEditingDuration]);
 
+  // Sync startTime & endTime inputs when entry timestamps change externally
+  React.useEffect(() => {
+    if (!isEditingStartTime) {
+      setStartTimeInput(entry.startTime);
+    }
+  }, [entry.startTime, isEditingStartTime]);
+
+  React.useEffect(() => {
+    if (!isEditingEndTime) {
+      setEndTimeInput(entry.endTime);
+    }
+  }, [entry.endTime, isEditingEndTime]);
+
+  const validTimeInputRegex = /^\d{1,2}(?::\d{1,2}){1,2}(?:[,.]\d*)?$/;
+
   const handleDurationInputChange = (val: string) => {
     setDurationInput(val);
-    const durSec = srtTimeToSeconds(val);
-    if (durSec >= 0) {
-      const startSec = srtTimeToSeconds(entry.startTime);
-      const newEndSec = startSec + durSec;
-      const newEndTime = secondsToSrtTime(newEndSec);
-      onUpdate({ endTime: newEndTime });
-    }
   };
 
   const handleDurationBlur = () => {
     setIsEditingDuration(false);
-    setDurationInput(calcDurationStr(entry.startTime, entry.endTime));
+    if (durationCancelRef.current) {
+      durationCancelRef.current = false;
+      setDurationInput(calcDurationStr(entry.startTime, entry.endTime));
+      return;
+    }
+    const trimmed = durationInput.trim();
+    if (!validTimeInputRegex.test(trimmed)) {
+      setDurationInput(calcDurationStr(entry.startTime, entry.endTime));
+      return;
+    }
+    const durSec = srtTimeToSeconds(trimmed);
+    if (isNaN(durSec) || durSec < 0) {
+      setDurationInput(calcDurationStr(entry.startTime, entry.endTime));
+      return;
+    }
+    const startSec = srtTimeToSeconds(entry.startTime);
+    const newEndTime = secondsToSrtTime(startSec + durSec);
+    setDurationInput(secondsToSrtTime(durSec));
+    if (newEndTime !== entry.endTime) {
+      onUpdate({ endTime: newEndTime });
+    }
+  };
+
+  const handleStartTimeBlur = () => {
+    setIsEditingStartTime(false);
+    if (startCancelRef.current) {
+      startCancelRef.current = false;
+      setStartTimeInput(entry.startTime);
+      return;
+    }
+    const trimmed = startTimeInput.trim();
+    if (!validTimeInputRegex.test(trimmed)) {
+      setStartTimeInput(entry.startTime);
+      return;
+    }
+    const secs = srtTimeToSeconds(trimmed);
+    if (isNaN(secs) || secs < 0) {
+      setStartTimeInput(entry.startTime);
+      return;
+    }
+    const formatted = secondsToSrtTime(secs);
+    setStartTimeInput(formatted);
+    if (formatted !== entry.startTime) {
+      onUpdate({ startTime: formatted });
+    }
+  };
+
+  const handleEndTimeBlur = () => {
+    setIsEditingEndTime(false);
+    if (endCancelRef.current) {
+      endCancelRef.current = false;
+      setEndTimeInput(entry.endTime);
+      return;
+    }
+    const trimmed = endTimeInput.trim();
+    if (!validTimeInputRegex.test(trimmed)) {
+      setEndTimeInput(entry.endTime);
+      return;
+    }
+    const secs = srtTimeToSeconds(trimmed);
+    const startSec = srtTimeToSeconds(entry.startTime);
+    if (isNaN(secs) || secs < startSec) {
+      setEndTimeInput(entry.endTime);
+      return;
+    }
+    const formatted = secondsToSrtTime(secs);
+    setEndTimeInput(formatted);
+    if (formatted !== entry.endTime) {
+      onUpdate({ endTime: formatted });
+    }
   };
 
   const adjustDuration = (msDelta: number) => {
@@ -1339,9 +1425,18 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
 
   // Adjust timing helper: increments or decrements standard timestamp string
   const adjustTime = (field: 'startTime' | 'endTime' | 'both', msDelta: number) => {
+    const currentStartStr =
+      isEditingStartTime && validTimeInputRegex.test(startTimeInput.trim())
+        ? startTimeInput.trim()
+        : entry.startTime;
+    const currentEndStr =
+      isEditingEndTime && validTimeInputRegex.test(endTimeInput.trim())
+        ? endTimeInput.trim()
+        : entry.endTime;
+
     if (field === 'both') {
-      const startSec = srtTimeToSeconds(entry.startTime);
-      const endSec = srtTimeToSeconds(entry.endTime);
+      const startSec = srtTimeToSeconds(currentStartStr);
+      const endSec = srtTimeToSeconds(currentEndStr);
       const newStart = Math.max(0, startSec + msDelta / 1000);
       const newEnd = Math.max(0, endSec + msDelta / 1000);
       onUpdate({
@@ -1349,7 +1444,7 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
         endTime: secondsToSrtTime(newEnd)
       });
     } else {
-      const rawVal = entry[field];
+      const rawVal = field === 'startTime' ? currentStartStr : currentEndStr;
       const seconds = srtTimeToSeconds(rawVal);
       const newSeconds = Math.max(0, seconds + msDelta / 1000);
       onUpdate({ [field]: secondsToSrtTime(newSeconds) });
@@ -1514,9 +1609,24 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
             <input
               type="text"
               value={durationInput}
-              onFocus={() => setIsEditingDuration(true)}
+              onFocus={() => {
+                durationCancelRef.current = false;
+                setIsEditingDuration(true);
+              }}
               onChange={(e) => handleDurationInputChange(e.target.value)}
               onBlur={handleDurationBlur}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  durationCancelRef.current = true;
+                  setDurationInput(calcDurationStr(entry.startTime, entry.endTime));
+                  setIsEditingDuration(false);
+                  e.currentTarget.blur();
+                }
+              }}
               onClick={(e) => e.stopPropagation()}
               placeholder="00:00:00,000"
               className={`text-[9px] font-mono border text-center py-0 px-0.5 w-[72px] sm:w-[76px] rounded focus:outline-none transition-colors ${
@@ -1607,8 +1717,26 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
           <div className="flex items-center text-[9px] shrink-0">
             <input
               type="text"
-              value={entry.startTime}
-              onChange={(e) => onUpdate({ startTime: e.target.value })}
+              value={startTimeInput}
+              onFocus={() => {
+                startCancelRef.current = false;
+                setIsEditingStartTime(true);
+              }}
+              onChange={(e) => setStartTimeInput(e.target.value)}
+              onBlur={handleStartTimeBlur}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  startCancelRef.current = true;
+                  setStartTimeInput(entry.startTime);
+                  setIsEditingStartTime(false);
+                  e.currentTarget.blur();
+                }
+              }}
+              placeholder="00:00:00,000"
               className={`text-[9px] font-mono border text-center py-0 px-0.5 w-[72px] sm:w-[76px] rounded focus:outline-none transition-colors ${
                 isOverlapping
                   ? theme === 'dark'
@@ -1618,7 +1746,7 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
                     ? 'bg-slate-950 border-slate-700/10 text-slate-200 hover:border-slate-600 focus:border-slate-700'
                     : 'bg-white border-slate-300 text-slate-900 font-semibold hover:border-slate-400 focus:border-slate-500'
               }`}
-              title="Час пачатку"
+              title="Час пачатку (Enter — захаваць, Esc — адмяніць)"
             />
             {/* Start Adjustments */}
             <div className="flex flex-col ml-0.5">
@@ -1653,8 +1781,26 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
           <div className="flex items-center text-[9px] shrink-0">
             <input
               type="text"
-              value={entry.endTime}
-              onChange={(e) => onUpdate({ endTime: e.target.value })}
+              value={endTimeInput}
+              onFocus={() => {
+                endCancelRef.current = false;
+                setIsEditingEndTime(true);
+              }}
+              onChange={(e) => setEndTimeInput(e.target.value)}
+              onBlur={handleEndTimeBlur}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  endCancelRef.current = true;
+                  setEndTimeInput(entry.endTime);
+                  setIsEditingEndTime(false);
+                  e.currentTarget.blur();
+                }
+              }}
+              placeholder="00:00:00,000"
               className={`text-[9px] font-mono border text-center py-0 px-0.5 w-[72px] sm:w-[76px] rounded focus:outline-none transition-colors ${
                 isOverlapping
                   ? theme === 'dark'
@@ -1664,7 +1810,7 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
                     ? 'bg-slate-950 border-slate-700/10 text-slate-200 hover:border-slate-600 focus:border-slate-700'
                     : 'bg-white border-slate-300 text-slate-900 font-semibold hover:border-slate-400 focus:border-slate-500'
               }`}
-              title="Час заканчэння"
+              title="Час заканчэння (Enter — захаваць, Esc — адмяніць)"
             />
             {/* End Adjustments */}
             <div className="flex flex-col ml-0.5">
