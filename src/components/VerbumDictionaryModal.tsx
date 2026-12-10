@@ -151,7 +151,7 @@ function formatVerbumContent(rawHtml: string): string {
       try {
         const targetUrl = `https://verbum.by/api/search?q=${encodeURIComponent(term)}`;
         const onlineData = await fetchVerbumOnlineNative(targetUrl);
-        if (onlineData && Array.isArray(onlineData.Articles) && onlineData.Articles.length > 0) {
+        if (onlineData && Array.isArray(onlineData.Articles)) {
           const rawArticles: VerbumArticle[] = onlineData.Articles;
           setArticles(rawArticles);
           setLastSearchedWord(term);
@@ -164,7 +164,7 @@ function formatVerbumContent(rawHtml: string): string {
         console.warn('[Verbum Modal] Desktop online verbum.by request failed, falling back to offline:', err);
       }
 
-      // If online request failed, was unreachable, or returned 0 articles (e.g. no internet), fall back to native offline SQLite dictionaries
+      // If online request failed or was unreachable (e.g. no internet), fall back to native offline SQLite dictionaries
       setFromOfflineFallback(true);
       try {
         const desktopArticles = await lookupDesktopVerbum(term);
@@ -471,7 +471,9 @@ function formatVerbumContent(rawHtml: string): string {
             <div className="flex flex-col items-center justify-center py-12 text-center gap-2">
               <span className="text-2xl">🔍</span>
               <p className={`text-sm font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
-                У абранай катэгорыі «{VERBUM_SECTIONS.find(s => s.id === sectionFilter)?.name}» нічога не знойдзена
+                {articles.length > 0
+                  ? `У абранай катэгорыі «${VERBUM_SECTIONS.find(s => s.id === sectionFilter)?.name}» нічога не знойдзена`
+                  : 'Нічога не знойдзена'}
               </p>
               <p className={`text-xs max-w-md ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 {articles.length > 0 ? (
