@@ -1841,7 +1841,7 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
 
           <div className={`flex gap-0.5 ml-0.5 border-l pl-0.5 shrink-0 ${isOverlapping ? (theme === 'dark' ? 'border-red-500/40' : 'border-red-300') : theme === 'dark' ? 'border-slate-800' : 'border-slate-300'}`}>
             <button
-              onClick={(e) => { e.stopPropagation(); adjustTime('both', -1000); }}
+              onClick={(e) => { e.stopPropagation(); adjustTime('both', -100); }}
               className={`p-0.5 rounded border transition-colors flex items-center justify-center ${
                 isOverlapping
                   ? theme === 'dark'
@@ -1849,12 +1849,12 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
                     : 'text-red-800 bg-red-100 hover:bg-red-200 border-red-400 font-extrabold shadow-2xs'
                   : theme === 'dark' ? 'text-slate-400 bg-slate-950 hover:bg-slate-800 border-slate-800/60' : 'text-slate-700 bg-slate-100 hover:bg-slate-200 border-slate-300'
               }`}
-              title="Зрушыць назад на 1 сек (-1с)"
+              title="Зрушыць картку -100мс"
             >
               <ChevronLeft className="h-2.5 w-2.5" />
             </button>
             <button
-              onClick={(e) => { e.stopPropagation(); adjustTime('both', 1000); }}
+              onClick={(e) => { e.stopPropagation(); adjustTime('both', 100); }}
               className={`p-0.5 rounded border transition-colors flex items-center justify-center ${
                 isOverlapping
                   ? theme === 'dark'
@@ -1862,7 +1862,7 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
                     : 'text-red-800 bg-red-100 hover:bg-red-200 border-red-400 font-extrabold shadow-2xs'
                   : theme === 'dark' ? 'text-slate-400 bg-slate-950 hover:bg-slate-800 border-slate-800/60' : 'text-slate-700 bg-slate-100 hover:bg-slate-200 border-slate-300'
               }`}
-              title="Зрушыць наперад на 1 сек (+1с)"
+              title="Зрушыць картку +100мс"
             >
               <ChevronRight className="h-2.5 w-2.5" />
             </button>

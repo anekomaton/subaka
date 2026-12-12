@@ -5,7 +5,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { AudioLines, Sparkles, CheckCircle2, Volume2, Square, RefreshCw, ChevronDown, Trash2 } from 'lucide-react';
+import { AudioLines, Sparkles, CheckCircle2, Volume2, Square, RefreshCw, ChevronDown, Trash2, ArrowLeftRight, RotateCcw } from 'lucide-react';
 import { SubtitleEntry } from '../types';
 
 interface ControlsPanelProps {
@@ -88,6 +88,11 @@ export default function ControlsPanel({
   theme = 'dark',
 }: ControlsPanelProps) {
   const [shiftValue, setShiftValue] = useState<string>('0');
+  const [isShiftMenuOpen, setIsShiftMenuOpen] = useState(false);
+  const shiftButtonRef = useRef<HTMLButtonElement>(null);
+  const shiftMenuRef = useRef<HTMLDivElement>(null);
+  const [shiftMenuPosition, setShiftMenuPosition] = useState<{ bottom: number; left: number } | null>(null);
+
   const [isClearMenuOpen, setIsClearMenuOpen] = useState(false);
   const clearButtonRef = useRef<HTMLButtonElement>(null);
   const clearMenuRef = useRef<HTMLDivElement>(null);
@@ -103,8 +108,27 @@ export default function ControlsPanel({
   const extraMenuRef = useRef<HTMLDivElement>(null);
   const [extraMenuPosition, setExtraMenuPosition] = useState<{ bottom: number; right: number } | null>(null);
 
+  const toggleShiftMenu = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIsClearMenuOpen(false);
+    setIsProcessMenuOpen(false);
+    setIsExtraMenuOpen(false);
+    if (isShiftMenuOpen) {
+      setIsShiftMenuOpen(false);
+      return;
+    }
+    if (shiftButtonRef.current) {
+      const rect = shiftButtonRef.current.getBoundingClientRect();
+      const bottom = Math.max(8, window.innerHeight - rect.top + 6);
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - 155));
+      setShiftMenuPosition({ bottom, left });
+      setIsShiftMenuOpen(true);
+    }
+  };
+
   const toggleClearMenu = (e: React.MouseEvent) => {
     e.stopPropagation();
+    setIsShiftMenuOpen(false);
     setIsProcessMenuOpen(false);
     setIsExtraMenuOpen(false);
     if (isClearMenuOpen) {
@@ -122,6 +146,7 @@ export default function ControlsPanel({
 
   const toggleProcessMenu = (e: React.MouseEvent) => {
     e.stopPropagation();
+    setIsShiftMenuOpen(false);
     setIsClearMenuOpen(false);
     setIsExtraMenuOpen(false);
     if (isProcessMenuOpen) {
@@ -139,6 +164,7 @@ export default function ControlsPanel({
 
   const toggleExtraMenu = (e: React.MouseEvent) => {
     e.stopPropagation();
+    setIsShiftMenuOpen(false);
     setIsClearMenuOpen(false);
     setIsProcessMenuOpen(false);
     if (isExtraMenuOpen) {
@@ -155,11 +181,13 @@ export default function ControlsPanel({
   };
 
   useEffect(() => {
-    if (!isClearMenuOpen && !isProcessMenuOpen && !isExtraMenuOpen) return;
+    if (!isShiftMenuOpen && !isClearMenuOpen && !isProcessMenuOpen && !isExtraMenuOpen) return;
 
     const handleDocumentClick = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
+        (shiftButtonRef.current && shiftButtonRef.current.contains(target)) ||
+        (shiftMenuRef.current && shiftMenuRef.current.contains(target)) ||
         (clearButtonRef.current && clearButtonRef.current.contains(target)) ||
         (clearMenuRef.current && clearMenuRef.current.contains(target)) ||
         (processButtonRef.current && processButtonRef.current.contains(target)) ||
@@ -169,6 +197,7 @@ export default function ControlsPanel({
       ) {
         return;
       }
+      setIsShiftMenuOpen(false);
       setIsClearMenuOpen(false);
       setIsProcessMenuOpen(false);
       setIsExtraMenuOpen(false);
@@ -176,6 +205,7 @@ export default function ControlsPanel({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setIsShiftMenuOpen(false);
         setIsClearMenuOpen(false);
         setIsProcessMenuOpen(false);
         setIsExtraMenuOpen(false);
@@ -192,7 +222,7 @@ export default function ControlsPanel({
       document.removeEventListener('click', handleDocumentClick);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isClearMenuOpen, isProcessMenuOpen, isExtraMenuOpen]);
+  }, [isShiftMenuOpen, isClearMenuOpen, isProcessMenuOpen, isExtraMenuOpen]);
 
   const handleShiftClick = () => {
     const ms = parseFloat(shiftValue);
@@ -248,30 +278,90 @@ export default function ControlsPanel({
             />
             <span className={`text-[9px] font-medium shrink-0 mr-0.5 ${theme === 'dark' ? 'text-slate-500' : 'text-slate-600'}`}>мс</span>
             
-            <button
-              onClick={handleShiftClick}
-              disabled={!hasSubtitles || parseFloat(shiftValue) === 0 || isNaN(parseFloat(shiftValue))}
-              className={`py-1 px-2 text-[9.5px] font-bold rounded-md border shrink-0 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer ${
-                theme === 'dark'
-                  ? 'bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border-indigo-500/30 hover:border-indigo-500/50'
-                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200'
-              }`}
-              title="Зрушыць усе субцітры на зададзеную колькасць мілісекундаў (+ наперад, - назад)"
-            >
-              зрух
-            </button>
-            <button
-              onClick={() => onResetOriginalTime?.()}
-              disabled={!hasSubtitles}
-              className={`py-1 px-1.5 text-[9.5px] font-bold rounded-md border shrink-0 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer ${
-                theme === 'dark'
-                  ? 'bg-slate-800/80 hover:bg-slate-750 text-slate-300 border-slate-800/60 hover:border-slate-700/60'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'
-              }`}
-              title="Вярнуць арыгінальны час субцітраў да ссоўвання"
-            >
-              ар.час
-            </button>
+            {/* Combined Shift & Original Time dropdown button ("зрух") */}
+            <div className="relative shrink-0">
+              <button
+                ref={shiftButtonRef}
+                type="button"
+                onClick={toggleShiftMenu}
+                disabled={!hasSubtitles}
+                className={`py-1 px-2 text-[9.5px] font-bold rounded-md border shrink-0 disabled:opacity-40 disabled:cursor-not-allowed transition-all whitespace-nowrap flex items-center gap-1 ${
+                  !hasSubtitles
+                    ? 'border-transparent text-slate-500 cursor-not-allowed'
+                    : theme === 'dark'
+                      ? `bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border-indigo-500/30 hover:border-indigo-500/50 cursor-pointer ${isShiftMenuOpen ? 'ring-1 ring-indigo-500/60 bg-indigo-600/30' : ''}`
+                      : `bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200 cursor-pointer ${isShiftMenuOpen ? 'ring-1 ring-indigo-400/60 bg-indigo-100' : ''}`
+                }`}
+                title="Зрушыць субцітры або вярнуць арыгінальны час"
+              >
+                <ArrowLeftRight className={`h-2.5 w-2.5 shrink-0 ${!hasSubtitles ? 'text-slate-500' : theme === 'dark' ? 'text-indigo-400' : 'text-indigo-700'}`} />
+                <span>зрух</span>
+                <ChevronDown className={`h-2.5 w-2.5 transition-transform duration-150 ${isShiftMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {isShiftMenuOpen && shiftMenuPosition && createPortal(
+                <div
+                  ref={shiftMenuRef}
+                  style={{
+                    position: 'fixed',
+                    bottom: `${shiftMenuPosition.bottom}px`,
+                    left: `${shiftMenuPosition.left}px`,
+                    zIndex: 99999,
+                  }}
+                  className={`min-w-[140px] rounded-lg shadow-2xl border p-1 flex flex-col gap-1 animate-in fade-in zoom-in-95 duration-75 select-none ${
+                    theme === 'dark'
+                      ? 'bg-slate-900 border-slate-800 text-slate-200 shadow-black/80'
+                      : 'bg-white border-slate-200 text-slate-800 shadow-slate-400/50'
+                  }`}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsShiftMenuOpen(false);
+                      handleShiftClick();
+                    }}
+                    disabled={!hasSubtitles || parseFloat(shiftValue) === 0 || isNaN(parseFloat(shiftValue))}
+                    className={`w-full text-left px-2.5 py-1.5 text-[9.5px] font-bold rounded-md border flex items-center gap-1.5 transition-all whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${
+                      !hasSubtitles || parseFloat(shiftValue) === 0 || isNaN(parseFloat(shiftValue))
+                        ? theme === 'dark'
+                          ? 'bg-slate-900/50 text-slate-500 border-slate-800/60'
+                          : 'bg-slate-50 text-slate-400 border-slate-200'
+                        : theme === 'dark'
+                          ? 'bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border-indigo-500/30 hover:border-indigo-500/50 cursor-pointer'
+                          : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200 cursor-pointer'
+                    }`}
+                    title="Зрушыць усе субцітры на зададзеную колькасць мілісекундаў (+ наперад, - назад)"
+                  >
+                    <ArrowLeftRight className={`h-2.5 w-2.5 shrink-0 ${
+                      !hasSubtitles || parseFloat(shiftValue) === 0 || isNaN(parseFloat(shiftValue))
+                        ? 'text-slate-500'
+                        : theme === 'dark' ? 'text-indigo-400' : 'text-indigo-700'
+                    }`} />
+                    <span>зрушыць</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsShiftMenuOpen(false);
+                      onResetOriginalTime?.();
+                    }}
+                    disabled={!hasSubtitles}
+                    className={`w-full text-left px-2.5 py-1.5 text-[9.5px] font-bold rounded-md border flex items-center gap-1.5 transition-all whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${
+                      theme === 'dark'
+                        ? 'bg-slate-800/80 hover:bg-slate-800 text-slate-300 border-slate-700/70 hover:border-slate-600/70 cursor-pointer'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300 cursor-pointer'
+                    }`}
+                    title="Вярнуць арыгінальны час субцітраў да ссоўвання"
+                  >
+                    <RotateCcw className={`h-2.5 w-2.5 shrink-0 ${theme === 'dark' ? 'text-slate-400' : 'text-slate-600'}`} />
+                    <span>ар.час</span>
+                  </button>
+                </div>,
+                document.body
+              )}
+            </div>
 
             {/* Spacer with visual divider */}
             <div className={`w-px h-4 mx-0.5 self-center shrink-0 ${theme === 'dark' ? 'bg-slate-800/80' : 'bg-slate-200'}`} />
@@ -303,7 +393,7 @@ export default function ControlsPanel({
                   }}
                   className={`min-w-[155px] rounded-lg shadow-2xl border py-1 animate-in fade-in zoom-in-95 duration-75 select-none ${
                     theme === 'dark'
-                      ? 'bg-slate-900 border-slate-750 text-slate-200 shadow-black/80'
+                      ? 'bg-slate-900 border-slate-800 text-slate-200 shadow-black/80'
                       : 'bg-white border-slate-200 text-slate-800 shadow-slate-400/50'
                   }`}
                   onClick={(e) => e.stopPropagation()}
@@ -462,7 +552,7 @@ export default function ControlsPanel({
                     }}
                     className={`min-w-[165px] rounded-lg shadow-2xl border p-1 flex flex-col gap-1 animate-in fade-in zoom-in-95 duration-75 select-none ${
                       theme === 'dark'
-                        ? 'bg-slate-900 border-slate-750 text-slate-200 shadow-black/80'
+                        ? 'bg-slate-900 border-slate-800 text-slate-200 shadow-black/80'
                         : 'bg-white border-slate-200 text-slate-800 shadow-slate-400/50'
                     }`}
                     onClick={(e) => e.stopPropagation()}
@@ -684,7 +774,7 @@ export default function ControlsPanel({
                       }}
                       className={`min-w-[165px] rounded-lg shadow-2xl border p-1 flex flex-col gap-1 animate-in fade-in zoom-in-95 duration-75 select-none ${
                         theme === 'dark'
-                          ? 'bg-slate-900 border-slate-750 text-slate-200 shadow-black/80'
+                          ? 'bg-slate-900 border-slate-800 text-slate-200 shadow-black/80'
                           : 'bg-white border-slate-200 text-slate-800 shadow-slate-400/50'
                       }`}
                       onClick={(e) => e.stopPropagation()}
