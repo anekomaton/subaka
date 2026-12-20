@@ -165,6 +165,7 @@ export interface WordContext {
   word: string;
   amonimy?: any[];
   asnounaja?: any;
+  spaceAfter?: string;
 }
 
 export class Huk {

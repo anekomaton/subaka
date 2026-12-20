@@ -95,6 +95,18 @@ const ORDINAL_HUNDREDS: Record<number, string> = {
   9: "дзевяцісоты",
 };
 
+const ORDINAL_THOUSANDS: Record<number, string> = {
+  1: "тысячны",
+  2: "двухтысячны",
+  3: "трохтысячны",
+  4: "чатырохтысячны",
+  5: "пяцітысячны",
+  6: "шасцітысячны",
+  7: "сямітысячны",
+  8: "васьмітысячны",
+  9: "дзевяцітысячны",
+};
+
 // Скланенне для месяцаў (родны склон: 1 студзеня, 3 ліпеня...)
 const MONTHS_GENITIVE = [
   "студзеня", "лютага", "сакавіка", "красавіка", "траўня", "чэрвеня",
@@ -186,71 +198,91 @@ export function integerToCardinalBelarusian(num: number): string {
   return parts.join(" ");
 }
 
+export type BelarusianOrdinalCase =
+  | "nom"
+  | "gen"
+  | "dat"
+  | "acc"
+  | "ins"
+  | "loc"
+  | "fem_nom"
+  | "fem_gen"
+  | "fem_dat"
+  | "fem_acc"
+  | "fem_ins"
+  | "fem_loc"
+  | "neut_nom"
+  | "plural_nom"
+  | "plural_gen"
+  | "plural_ins";
+
 /**
- * Ператварае лік у парадкавы лічэбнік у родным ці месным склоне для дат і гадоў:
+ * Ператварае лік у парадкавы лічэбнік у патрэбным склоне/родзе/ліку
+ * (напрыклад: 22 -> другі, другога, другому, другіх, другім, другія, другая, другое...)
  */
-export function integerToOrdinalBelarusian(num: number, grammaticalCase: "nom" | "gen" | "dat" | "acc" | "ins" | "loc" | "plural_nom" | "plural_gen" = "nom"): string {
-  if (num <= 0 || num > 9999) {
+export function integerToOrdinalBelarusian(num: number, grammaticalCase: BelarusianOrdinalCase = "nom"): string {
+  if (num < 0 || num > 9999) {
     return integerToCardinalBelarusian(num);
   }
 
-  const thousands = Math.floor(num / 1000);
-  const rem1000 = num % 1000;
-  const hundreds = Math.floor(rem1000 / 100);
-  const rem100 = rem1000 % 100;
+  let prefixParts: string[] = [];
+  let ordinalBase = "";
 
-  const prefixParts: string[] = [];
-  let lastVal = 0;
+  if (num === 0) {
+    ordinalBase = "нулявы";
+  } else {
+    const thousands = Math.floor(num / 1000);
+    const rem1000 = num % 1000;
+    const hundreds = Math.floor(rem1000 / 100);
+    const rem100 = rem1000 % 100;
 
-  if (thousands > 0) {
-    if (rem1000 === 0) {
-      lastVal = thousands * 1000;
-    } else {
-      if (thousands === 1) {
-        prefixParts.push("тысяча");
-      } else if (thousands === 2) {
-        prefixParts.push("дзве тысячы");
+    let lastVal = 0;
+
+    if (thousands > 0) {
+      if (rem1000 === 0) {
+        lastVal = thousands * 1000;
       } else {
-        prefixParts.push(...triadToWords(thousands, true), getScaleName(1, thousands));
+        if (thousands === 1) {
+          prefixParts.push("тысяча");
+        } else if (thousands === 2) {
+          prefixParts.push("дзве тысячы");
+        } else {
+          prefixParts.push(...triadToWords(thousands, true), getScaleName(1, thousands));
+        }
       }
     }
-  }
 
-  if (lastVal === 0 && hundreds > 0) {
-    if (rem100 === 0) {
-      lastVal = hundreds * 100;
-    } else {
-      prefixParts.push(HUNDREDS[hundreds]);
+    if (lastVal === 0 && hundreds > 0) {
+      if (rem100 === 0) {
+        lastVal = hundreds * 100;
+      } else {
+        prefixParts.push(HUNDREDS[hundreds]);
+      }
     }
-  }
 
-  if (lastVal === 0 && rem100 > 0) {
-    if (rem100 < 20 || rem100 % 10 === 0) {
-      lastVal = rem100;
-    } else {
-      const t = Math.floor(rem100 / 10);
-      prefixParts.push(TENS[t]);
-      lastVal = rem100 % 10;
+    if (lastVal === 0 && rem100 > 0) {
+      if (rem100 < 20 || rem100 % 10 === 0) {
+        lastVal = rem100;
+      } else {
+        const t = Math.floor(rem100 / 10);
+        prefixParts.push(TENS[t]);
+        lastVal = rem100 % 10;
+      }
     }
-  }
 
-  if (lastVal === 0 && num > 0) {
-    lastVal = num;
-  }
+    if (lastVal === 0 && num > 0) {
+      lastVal = num;
+    }
 
-  let ordinalBase = "";
-  if (lastVal >= 1 && lastVal <= 19) {
-    ordinalBase = ORDINAL_ONES[lastVal] || "";
-  } else if (lastVal >= 20 && lastVal <= 90 && lastVal % 10 === 0) {
-    ordinalBase = ORDINAL_TENS[lastVal / 10] || "";
-  } else if (lastVal >= 100 && lastVal <= 900 && lastVal % 100 === 0) {
-    ordinalBase = ORDINAL_HUNDREDS[lastVal / 100] || "";
-  } else if (lastVal === 1000) {
-    ordinalBase = "тысячны";
-  } else if (lastVal === 2000) {
-    ordinalBase = "двухтысячны";
-  } else if (lastVal === 3000) {
-    ordinalBase = "трохтысячны";
+    if (lastVal >= 1 && lastVal <= 19) {
+      ordinalBase = ORDINAL_ONES[lastVal] || "";
+    } else if (lastVal >= 20 && lastVal <= 90 && lastVal % 10 === 0) {
+      ordinalBase = ORDINAL_TENS[lastVal / 10] || "";
+    } else if (lastVal >= 100 && lastVal <= 900 && lastVal % 100 === 0) {
+      ordinalBase = ORDINAL_HUNDREDS[lastVal / 100] || "";
+    } else if (lastVal >= 1000 && lastVal <= 9000 && lastVal % 1000 === 0) {
+      ordinalBase = ORDINAL_THOUSANDS[lastVal / 1000] || "";
+    }
   }
 
   if (!ordinalBase) {
@@ -259,26 +291,49 @@ export function integerToOrdinalBelarusian(num: number, grammaticalCase: "nom" |
 
   let finalOrdinal = ordinalBase;
   const stem = ordinalBase.replace(/(ы|і|ой)$/, "");
+  const isTreci = ordinalBase === "трэці";
+  const isDruhi = ordinalBase === "другі";
+  const isStressedO = isDruhi || ordinalBase === "саракавы" || ordinalBase === "нулявы";
 
   switch (grammaticalCase) {
-    case "gen": // першага, другога, трэцяга, дваццаць чацвёртага
-      finalOrdinal = ordinalBase === "трэці" ? "трэцяга" : (ordinalBase === "другі" ? "другога" : stem + "ага");
+    case "gen": // першага, другога, трэцяга, дваццаць чацвёртага, саракавога
+      finalOrdinal = isTreci ? "трэцяга" : (isStressedO ? stem + "ога" : stem + "ага");
       break;
-    case "dat": // першаму, трэцяму
-      finalOrdinal = ordinalBase === "трэці" ? "трэцяму" : (ordinalBase === "другі" ? "другому" : stem + "аму");
+    case "dat": // першаму, другому, трэцяму, саракавому
+      finalOrdinal = isTreci ? "трэцяму" : (isStressedO ? stem + "ому" : stem + "аму");
       break;
     case "acc":
       finalOrdinal = ordinalBase;
       break;
     case "ins":
-    case "loc": // у першым, у дваццаць чацвёртым годзе, у тысяча дзевяцьсот дзевяноста першым
-      finalOrdinal = ordinalBase === "трэці" ? "трэцім" : (ordinalBase === "другі" ? "другім" : stem + "ым");
+    case "loc": // у першым, у другім, у трэцім, у дваццаць чацвёртым годзе
+      finalOrdinal = (isTreci || isDruhi) ? stem + "ім" : stem + "ым";
       break;
-    case "plural_nom": // першыя, дзевяностыя
-      finalOrdinal = ordinalBase === "трэці" ? "трэція" : stem + "ыя";
+    case "fem_nom": // першая, другая, трэцяя
+      finalOrdinal = isTreci ? "трэцяя" : stem + "ая";
       break;
-    case "plural_gen": // першых, дзевяностых, васьмідзесятых
-      finalOrdinal = ordinalBase === "трэці" ? "трэціх" : stem + "ых";
+    case "fem_gen":
+    case "fem_dat":
+    case "fem_loc": // першай, другой, трэцяй, саракавой
+      finalOrdinal = isTreci ? "трэцяй" : (isStressedO ? stem + "ой" : stem + "ай");
+      break;
+    case "fem_ins": // першаю, другою, трэцяю, саракавою
+      finalOrdinal = isTreci ? "трэцяю" : (isStressedO ? stem + "ою" : stem + "аю");
+      break;
+    case "fem_acc": // першую, другую, трэцюю
+      finalOrdinal = isTreci ? "трэцюю" : stem + "ую";
+      break;
+    case "neut_nom": // першае, другое, трэцяе, саракавое
+      finalOrdinal = isTreci ? "трэцяе" : (isStressedO ? stem + "ое" : stem + "ае");
+      break;
+    case "plural_nom": // першыя, другія, трэція, дзевяностыя
+      finalOrdinal = (isTreci || isDruhi) ? stem + "ія" : stem + "ыя";
+      break;
+    case "plural_gen": // першых, другіх, трэціх, дзевяностых, васьмідзесятых
+      finalOrdinal = (isTreci || isDruhi) ? stem + "іх" : stem + "ых";
+      break;
+    case "plural_ins": // першымі, другімі, трэцімі, дзевяностымі
+      finalOrdinal = (isTreci || isDruhi) ? stem + "імі" : stem + "ымі";
       break;
     case "nom":
     default:
@@ -290,68 +345,108 @@ export function integerToOrdinalBelarusian(num: number, grammaticalCase: "nom" |
 }
 
 /**
- * Асноўны нармалізатар тэксту для сінтэзу: знаходзіць усе лічбы ў тэксце
- * і замяняе іх на адпаведныя беларускія словы ў правільнай граматычнай форме.
+ * Асноўны нармалізатар тэксту для сінтэзу і арфаэпічнай транскрыпцыі:
+ * знаходзіць усе лічбы ў тэксце і замяняе іх на адпаведныя беларускія словы
+ * ў правільнай граматычнай форме.
  */
 export function normalizeBelarusianNumbersInText(text: string): string {
   if (!text || typeof text !== "string") return "";
 
   let res = text;
 
-  // 1. Дзесяцігоддзі і множныя лікі: 80-я, 90-я, 80-х, 90-х, 1990-я, 1990-х
-  res = res.replace(/(?<!\p{L}\p{N})(\d{1,4})-(я|ія)(?!\p{L}\p{N})/giu, (match, nStr) => {
+  // 1. Дзесяцігоддзі і множныя лікі: 80-я, 90-я, 22-ія, 80-х, 90-х, 22-іх, 1990-я, 1990-х, 22-імі
+  res = res.replace(/(?<![\p{L}\p{N}])(\d{1,4})[-\u2011](я|ія|ыя)(?![\p{L}\p{N}])/giu, (_match, nStr) => {
     const num = parseInt(nStr, 10);
     return integerToOrdinalBelarusian(num, "plural_nom");
   });
-  res = res.replace(/(?<!\p{L}\p{N})(\d{1,4})-(х|іх|ых)(?!\p{L}\p{N})/giu, (match, nStr) => {
+  res = res.replace(/(?<![\p{L}\p{N}])(\d{1,4})[-\u2011](х|іх|ых)(?![\p{L}\p{N}])/giu, (_match, nStr) => {
     const num = parseInt(nStr, 10);
     return integerToOrdinalBelarusian(num, "plural_gen");
   });
+  res = res.replace(/(?<![\p{L}\p{N}])(\d{1,4})[-\u2011](мі|імі|ымі)(?![\p{L}\p{N}])/giu, (_match, nStr) => {
+    const num = parseInt(nStr, 10);
+    return integerToOrdinalBelarusian(num, "plural_ins");
+  });
 
-  // 2. Лічбы з дэфіснымі канчаткамі: 1-ы, 1-га, 2-гі, 2-га, 3-ці, 3-га, 4-ты, 5-ы, 20-м, 21-му
-  res = res.replace(/(?<!\p{L}\p{N})(\d{1,4})-(ы|і|ой|ты|ці|гі|шы)(?!\p{L}\p{N})/giu, (match, nStr) => {
+  // 2. Лічбы з дэфіснымі канчаткамі (жаночы, ніякі і мужчынскі род)
+  res = res.replace(/(?<![\p{L}\p{N}])(\d{1,4})[-\u2011](ая|яя)(?![\p{L}\p{N}])/giu, (_match, nStr) => {
+    const num = parseInt(nStr, 10);
+    return integerToOrdinalBelarusian(num, "fem_nom");
+  });
+  res = res.replace(/(?<![\p{L}\p{N}])(\d{1,4})[-\u2011](е|ае|яе|ое)(?![\p{L}\p{N}])/giu, (_match, nStr) => {
+    const num = parseInt(nStr, 10);
+    return integerToOrdinalBelarusian(num, "neut_nom");
+  });
+  res = res.replace(/(?<![\p{L}\p{N}])(\d{1,4})[-\u2011](ую|юю)(?![\p{L}\p{N}])/giu, (_match, nStr) => {
+    const num = parseInt(nStr, 10);
+    return integerToOrdinalBelarusian(num, "fem_acc");
+  });
+  res = res.replace(/(?<![\p{L}\p{N}])(\d{1,4})[-\u2011](аю|яю|ою)(?![\p{L}\p{N}])/giu, (_match, nStr) => {
+    const num = parseInt(nStr, 10);
+    return integerToOrdinalBelarusian(num, "fem_ins");
+  });
+  res = res.replace(/(?<![\p{L}\p{N}])(\d{1,4})[-\u2011](й|ай|яй|ой)(?![\p{L}\p{N}])/giu, (_match, nStr) => {
+    const num = parseInt(nStr, 10);
+    return integerToOrdinalBelarusian(num, "fem_gen");
+  });
+  res = res.replace(/(?<![\p{L}\p{N}])(\d{1,4})[-\u2011](ы|і|ты|ці|гі|шы)(?![\p{L}\p{N}])/giu, (_match, nStr) => {
     const num = parseInt(nStr, 10);
     return integerToOrdinalBelarusian(num, "nom");
   });
-  res = res.replace(/(?<!\p{L}\p{N})(\d{1,4})-(га|ага|яга)(?!\p{L}\p{N})/giu, (match, nStr) => {
+  res = res.replace(/(?<![\p{L}\p{N}])(\d{1,4})[-\u2011](га|ага|яга|ога)(?![\p{L}\p{N}])/giu, (_match, nStr) => {
     const num = parseInt(nStr, 10);
     return integerToOrdinalBelarusian(num, "gen");
   });
-  res = res.replace(/(?<!\p{L}\p{N})(\d{1,4})-(му|аму|яму)(?!\p{L}\p{N})/giu, (match, nStr) => {
+  res = res.replace(/(?<![\p{L}\p{N}])(\d{1,4})[-\u2011](му|аму|яму|ому)(?![\p{L}\p{N}])/giu, (_match, nStr) => {
     const num = parseInt(nStr, 10);
     return integerToOrdinalBelarusian(num, "dat");
   });
-  res = res.replace(/(?<!\p{L}\p{N})(\d{1,4})-(м|ым|ім)(?!\p{L}\p{N})/giu, (match, nStr) => {
+  res = res.replace(/(?<![\p{L}\p{N}])(\d{1,4})[-\u2011](м|ым|ім)(?![\p{L}\p{N}])/giu, (_match, nStr) => {
     const num = parseInt(nStr, 10);
     return integerToOrdinalBelarusian(num, "loc");
   });
 
-  // 3. Календарныя даты: "1 верасня", "15 ліпеня", "25 сакавіка" -> "першага верасня", "пятнаццатага ліпеня"
-  const monthsPattern = MONTHS_GENITIVE.join("|");
-  const dateRegex = new RegExp(`(?<!\\p{L}\\p{N})([1-9]|[12][0-9]|3[01])\\s+(${monthsPattern})(?!\\p{L}\\p{N})`, "giu");
-  res = res.replace(dateRegex, (match, dayStr, monthName) => {
-    const day = parseInt(dayStr, 10);
-    const dayWord = integerToOrdinalBelarusian(day, "gen");
-    return `${dayWord} ${monthName}`;
-  });
+  // 3. Календарныя даты: "1 верасня", "22 верасня", "05 ліпеня", "25 сакавіка" -> "першага верасня", "дваццаць другога верасня"
+  const monthsSet = new Set(MONTHS_GENITIVE);
+  res = res.replace(
+    /(?<![\p{L}\p{N}])(0?[1-9]|[12][0-9]|3[01])(\s+)([\p{L}\u0300\u0301\u00B4]+)(?![\p{L}\p{N}])/gu,
+    (match, dayStr, space, nextWord) => {
+      const cleanMonth = nextWord.replace(/[\u0300\u0301\u00B4]/g, "").toLowerCase();
+      if (!monthsSet.has(cleanMonth)) return match;
+      const day = parseInt(dayStr, 10);
+      const dayWord = integerToOrdinalBelarusian(day, "gen");
+      return `${dayWord}${space}${nextWord}`;
+    }
+  );
 
   // 4. Гады ў спалучэннях:
-  // а) З прыназоўнікамі "у / ў / пры / пасля / каля / з / да" + годзе/гадах/г./гг.:
-  res = res.replace(/(?<!\p{L}\p{N})([уўУЎ]|пры|пасля|каля|з|да)\s+(\d{3,4})\s*(годзе|г\.|гадах|гг\.)(?!\p{L}\p{N})/giu, (match, prep, yearStr, yearWord) => {
-    const year = parseInt(yearStr, 10);
-    const isPlural = /гадах|гг/i.test(yearWord);
-    const isGenitive = /да|пасля|каля|з/i.test(prep);
-    const ord = isPlural 
-      ? integerToOrdinalBelarusian(year, "plural_gen") 
-      : (isGenitive ? integerToOrdinalBelarusian(year, "gen") : integerToOrdinalBelarusian(year, "loc"));
-    const fullYearWord = /г\./i.test(yearWord) 
-      ? (isGenitive ? "года" : "годзе") 
-      : (/гг\./i.test(yearWord) ? "гадах" : yearWord);
-    return `${prep} ${ord} ${fullYearWord}`;
-  });
+  // а) З прыназоўнікамі "у / ў / пры / пасля / каля / з / да" + годзе/году/года/г./гадах/гг.:
+  res = res.replace(
+    /(?<![\p{L}\p{N}])([уўУЎ]|пры|пасля|каля|з|да)(\s+)(\d{1,4})(\s*)([\p{L}\u0300\u0301\u00B4]+)(\.?)(?![\p{L}\p{N}])/giu,
+    (match, prep, sp1, yearStr, sp2, yearWord, dot) => {
+      const baseWord = yearWord.replace(/[\u0300\u0301\u00B4]/g, "").toLowerCase();
+      const abbr = baseWord + dot;
+      const isAbbrYear = abbr === "г.";
+      const isAbbrYears = abbr === "гг.";
+      if (!isAbbrYear && !isAbbrYears && !/^(годзе|году|года|гадах)$/.test(baseWord)) {
+        return match;
+      }
+      const year = parseInt(yearStr, 10);
+      const isPlural = isAbbrYears || baseWord === "гадах";
+      const isGenitive = /^(да|пасля|каля|з)$/i.test(prep);
+      const ord = isPlural
+        ? integerToOrdinalBelarusian(year, "plural_gen")
+        : (isGenitive ? integerToOrdinalBelarusian(year, "gen") : integerToOrdinalBelarusian(year, "loc"));
+      const fullYearWord = isAbbrYear
+        ? (isGenitive ? "года" : "годзе")
+        : (isAbbrYears ? "гадах" : `${yearWord}${dot}`);
+      const sep = sp2 || " ";
+      return `${prep}${sp1}${ord}${sep}${fullYearWord}`;
+    }
+  );
 
   // б) "у 2024" (без слова "годзе", але пасля "у/ў")
-  res = res.replace(/(?<!\p{L}\p{N})([уўУЎ])\s+(\d{4})(?!\p{L}\p{N})/giu, (match, prep, yearStr) => {
+  res = res.replace(/(?<![\p{L}\p{N}])([уўУЎ])\s+(\d{4})(?![\p{L}\p{N}])/giu, (match, prep, yearStr) => {
     const year = parseInt(yearStr, 10);
     if (year >= 1000 && year <= 2099) {
       const ord = integerToOrdinalBelarusian(year, "loc");
@@ -360,22 +455,65 @@ export function normalizeBelarusianNumbersInText(text: string): string {
     return match;
   });
 
-  // в) "2024 года" / "1991 года" / "1986 г."
-  res = res.replace(/(?<!\p{L}\p{N})(\d{3,4})\s*(года|г\.)(?!\p{L}\p{N})/giu, (match, yearStr) => {
-    const year = parseInt(yearStr, 10);
-    const ord = integerToOrdinalBelarusian(year, "gen");
-    return `${ord} года`;
-  });
+  // в) "133 году" / "2024 году" (давальны склон: "сто трыццаць трэцяму году")
+  res = res.replace(
+    /(?<![\p{L}\p{N}])(\d{1,4})(\s+)([\p{L}\u0300\u0301\u00B4]+)(?![\p{L}\p{N}])/gu,
+    (match, yearStr, sp, yearWord) => {
+      const cleanYearWord = yearWord.replace(/[\u0300\u0301\u00B4]/g, "").toLowerCase();
+      if (cleanYearWord !== "году") return match;
+      const year = parseInt(yearStr, 10);
+      const ord = integerToOrdinalBelarusian(year, "dat");
+      return `${ord}${sp}${yearWord}`;
+    }
+  );
 
-  // г) "2024 год"
-  res = res.replace(/(?<!\p{L}\p{N})(\d{3,4})\s*(год)(?!\p{L}\p{N})/giu, (match, yearStr) => {
-    const year = parseInt(yearStr, 10);
-    const ord = integerToOrdinalBelarusian(year, "nom");
-    return `${ord} год`;
-  });
+  // г) "133 годзе" / "133 годам" (месны / творны склон без прыназоўніка)
+  res = res.replace(
+    /(?<![\p{L}\p{N}])(\d{1,4})(\s+)([\p{L}\u0300\u0301\u00B4]+)(?![\p{L}\p{N}])/gu,
+    (match, yearStr, sp, yearWord) => {
+      const cleanYearWord = yearWord.replace(/[\u0300\u0301\u00B4]/g, "").toLowerCase();
+      if (cleanYearWord !== "годзе" && cleanYearWord !== "годам") return match;
+      const year = parseInt(yearStr, 10);
+      const ord = integerToOrdinalBelarusian(year, "loc");
+      return `${ord}${sp}${yearWord}`;
+    }
+  );
+
+  // д) "2024 года" / "133 года" / "1991 года" / "1986 г."
+  res = res.replace(
+    /(?<![\p{L}\p{N}])(\d{1,4})(\s*)([\p{L}\u0300\u0301\u00B4]+)(\.?)(?![\p{L}\p{N}])/gu,
+    (match, yearStr, sp, yearWord, dot) => {
+      const baseWord = yearWord.replace(/[\u0300\u0301\u00B4]/g, "").toLowerCase();
+      const isAbbr = baseWord + dot === "г.";
+      const isHoda = baseWord === "года" && yearStr.length >= 3;
+      if (!isAbbr && !isHoda) return match;
+      const year = parseInt(yearStr, 10);
+      const ord = integerToOrdinalBelarusian(year, "gen");
+      const sep = sp || " ";
+      const outWord = isAbbr ? "года" : `${yearWord}${dot}`;
+      return `${ord}${sep}${outWord}`;
+    }
+  );
+
+  // е) "133 год" / "2024 год" / "33 год" ("сто трыццаць трэці год")
+  res = res.replace(
+    /(?<![\p{L}\p{N}])(\d{1,4})(\s+)([\p{L}\u0300\u0301\u00B4]+)(?![\p{L}\p{N}])/gu,
+    (match, yearStr, sp, yearWord) => {
+      const cleanYearWord = yearWord.replace(/[\u0300\u0301\u00B4]/g, "").toLowerCase();
+      if (cleanYearWord !== "год") return match;
+      const year = parseInt(yearStr, 10);
+      const lastOne = year % 10;
+      const lastTwo = year % 100;
+      const isThreeOrFourDigit = yearStr.length >= 3;
+      const isUnambiguousOrdinal = lastOne >= 2 && lastOne <= 4 && (lastTwo < 12 || lastTwo > 14);
+      if (!isThreeOrFourDigit && !isUnambiguousOrdinal) return match;
+      const ord = integerToOrdinalBelarusian(year, "nom");
+      return `${ord}${sp}${yearWord}`;
+    }
+  );
 
   // 5. Адсоткі: "50%" -> "пяцьдзясят працэнтаў"
-  res = res.replace(/(?<!\p{L}\p{N})(\d+)%/gu, (match, nStr) => {
+  res = res.replace(/(?<![\p{L}\p{N}])(\d+)%/gu, (_match, nStr) => {
     const num = parseInt(nStr, 10);
     const words = integerToCardinalBelarusian(num);
     const lastTwo = num % 100;
@@ -389,7 +527,7 @@ export function normalizeBelarusianNumbersInText(text: string): string {
   });
 
   // 6. Дзесятковыя дробы: "3,5" / "3.5"
-  res = res.replace(/(?<!\p{L}\p{N})(\d+)[.,](\d+)(?!\p{L}\p{N})/gu, (match, wholeStr, fracStr) => {
+  res = res.replace(/(?<![\p{L}\p{N}])(\d+)[.,](\d+)(?![\p{L}\p{N}])/gu, (_match, wholeStr, fracStr) => {
     const whole = parseInt(wholeStr, 10);
     const wholeWord = integerToCardinalBelarusian(whole);
     const frac = parseInt(fracStr, 10);
@@ -398,7 +536,7 @@ export function normalizeBelarusianNumbersInText(text: string): string {
   });
 
   // 7. Звычайныя асобныя лічбы (любыя лічбы, што засталіся):
-  res = res.replace(/(?<!\p{L}\p{N})\d+(?!\p{L}\p{N})/gu, (match) => {
+  res = res.replace(/(?<![\p{L}\p{N}])\d+(?![\p{L}\p{N}])/gu, (match) => {
     const num = parseInt(match, 10);
     if (isNaN(num)) return match;
     return integerToCardinalBelarusian(num);

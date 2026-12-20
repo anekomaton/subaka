@@ -5,6 +5,7 @@
  */
 
 import { amohrafyTxt } from '../belg2p/dataFiles';
+import { YAKANNE_PROCLITICS, CULMINATIVE_CLITICS } from '../belg2p/wordInitialConverter';
 
 // Non-stressed words (clitics / prepositions / particles)
 export const NIENACISKNYJA = new Set([
@@ -54,6 +55,19 @@ export const OVERRIDE_DICT: Record<string, string> = {
   'прабач': 'праба́ч',
   'прабачце': 'праба́чце',
   'аўтаадказчык': 'аўтаадка́зчык',
+  'чапаць': 'чапа́ць',
+  'чапаю': 'чапа́ю',
+  'чапаеш': 'чапа́еш',
+  'чапае': 'чапа́е',
+  'чапаем': 'чапа́ем',
+  'чапаеце': 'чапа́еце',
+  'чапаюць': 'чапа́юць',
+  'чапаў': 'чапа́ў',
+  'чапала': 'чапа́ла',
+  'чапалі': 'чапа́лі',
+  'чапай': 'чапа́й',
+  'чапайце': 'чапа́йце',
+  'чапаючы': 'чапа́ючы',
 };
 
 export function hasStressMark(s: string): boolean {
@@ -267,6 +281,30 @@ export async function applyOrthoepicStressToWords(
 }
 
 /**
+ * Adds stress to allowed monosyllabic clitics after yakanne proclitics (не/без/ня/бяз)
+ * strictly when immediately followed by a punctuation mark (optionally preceded by whitespace).
+ */
+export function applyCulminativeProcliticStress(text: string): string {
+  if (!text) return text;
+  const wordBoundaryChars = "\\p{L}\\p{M}\\p{N}'`’ʼ|\\-+\\u0301\\u00B4";
+  const regex = new RegExp(
+    `(?<=^|[^${wordBoundaryChars}])([\\p{L}\\p{M}]+)(\\s+)([\\p{L}\\p{M}]+)(?=\\s*[^\\s${wordBoundaryChars}])`,
+    'gu'
+  );
+  return text.replace(regex, (full, w1: string, sep: string, w2: string) => {
+    const clean1 = w1.replace(/[\u0301\u0300+´]/g, '').toLowerCase();
+    if (!YAKANNE_PROCLITICS.has(clean1)) return full;
+    if (hasStressMark(w2)) return full;
+    const clean2 = w2.replace(/[\u0301\u0300+´]/g, '').toLowerCase();
+    if (!CULMINATIVE_CLITICS.has(clean2)) return full;
+    const vowelIdx = w2.search(/[аеёіоуыэюяАЕЁІОУЫЭЮЯ]/);
+    if (vowelIdx < 0) return full;
+    const stressed2 = w2.slice(0, vowelIdx + 1) + '\u0301' + w2.slice(vowelIdx + 1);
+    return w1 + sep + stressed2;
+  });
+}
+
+/**
  * Stresses a full line of text using orthoepic rules and DB lookups
  */
 export async function stressTextWithOrthoepy(
@@ -282,10 +320,12 @@ export async function stressTextWithOrthoepy(
   );
   const stressMap = await applyOrthoepicStressToWords(wordsToStress, dbLookupFn);
 
-  return text.replace(/[\p{L}'’ʼʹʲ\u0300\u0301\+´]+/gu, (w) => {
+  const stressed = text.replace(/[\p{L}'’ʼʹʲ\u0300\u0301\+´]+/gu, (w) => {
     if (w.includes('\u0301') || w.includes('\u0300') || w.includes('+') || w.includes('´')) {
       return w;
     }
     return stressMap[w] || w;
   });
+
+  return applyCulminativeProcliticStress(stressed);
 }

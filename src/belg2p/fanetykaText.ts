@@ -21,14 +21,19 @@ export class FanetykaText {
   constructor(text: string) {
     let word = '';
     const words: string[] = [];
+    const wordSeps: string[] = [];
 
-    const processWords = () => {
+    const processWords = (endsWithPunctuation: boolean = false) => {
       if (words.length === 0) return;
 
       const converters: WordInitialConverter[] = [];
       let nextWord: WordInitialConverter | null = null;
       for (let i = words.length - 1; i >= 0; i--) {
-        const w = new WordInitialConverter(words[i], nextWord);
+        const isBeforePunct = i === words.length - 1 && endsWithPunctuation;
+        const w = new WordInitialConverter(words[i], nextWord, isBeforePunct);
+        if (i < words.length - 1 && wordSeps[i]) {
+          w.wordContext.spaceAfter = wordSeps[i];
+        }
         converters.unshift(w);
         nextWord = w;
       }
@@ -41,11 +46,13 @@ export class FanetykaText {
       const f = new Fanetyka3(allHuki);
       f.process();
 
-      this.ipa += f.toString(new ToStringIPA());
-      this.skola += f.toString(new ToStringSkolny());
-      this.ipa2tts += f.toString(new ToStringIPA2TTS());
+      const trailingSep = wordSeps[words.length - 1] || '';
+      this.ipa += f.toString(new ToStringIPA()) + trailingSep;
+      this.skola += f.toString(new ToStringSkolny()) + trailingSep;
+      this.ipa2tts += f.toString(new ToStringIPA2TTS()) + trailingSep;
 
       words.length = 0;
+      wordSeps.length = 0;
     };
 
     for (let i = 0; i < text.length; i++) {
@@ -57,16 +64,24 @@ export class FanetykaText {
       if (letter) {
         word += c;
       } else {
+        const isSpace = /\s/.test(c);
         if (word.length > 0) {
           words.push(word);
           word = '';
-        } else if (c === ' ') {
-          this.ipa += c;
-          this.skola += c;
-          this.ipa2tts += c;
+          if (isSpace) {
+            wordSeps[words.length - 1] = c;
+          }
+        } else if (isSpace) {
+          if (words.length > 0) {
+            wordSeps[words.length - 1] = (wordSeps[words.length - 1] || '') + c;
+          } else {
+            this.ipa += c;
+            this.skola += c;
+            this.ipa2tts += c;
+          }
         }
-        if (c !== ' ') {
-          processWords();
+        if (!isSpace) {
+          processWords(true);
           this.ipa += c;
           this.skola += c;
           this.ipa2tts += c;
@@ -77,7 +92,7 @@ export class FanetykaText {
     if (word.length > 0) {
       words.push(word);
     }
-    processWords();
+    processWords(false);
   }
 
   private isLetter(c: string): boolean {

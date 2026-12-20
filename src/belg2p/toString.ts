@@ -48,6 +48,7 @@ export abstract class ToStringBase {
   toString(huki: Huk[]): string {
     let out = '';
     let prevHukStr: string | null = null;
+    let lastSep = '';
 
     for (const h of huki) {
       const hukStr = this.huk2str(h);
@@ -56,9 +57,10 @@ export abstract class ToStringBase {
       }
 
       if (!HALOSNYJA.has(h.bazavyHuk) && hukStr === prevHukStr) {
-        if (out.endsWith(' ')) {
+        if (lastSep && out.endsWith(lastSep)) {
           if (this.doubleAroundSpace()) {
-            out = out.slice(0, -1) + this.getPadvojenyChar();
+            const newlineSuffix = /[\r\n]/.test(lastSep) ? lastSep : '';
+            out = out.slice(0, -lastSep.length) + this.getPadvojenyChar() + newlineSuffix;
           } else {
             out += hukStr;
           }
@@ -76,7 +78,11 @@ export abstract class ToStringBase {
       }
 
       if ((h.padzielPasla & (PADZIEL_SLOVY | PADZIEL_PRYNAZOUNIK)) !== 0) {
-        out += ' ';
+        const rawSep = h.wordContext.spaceAfter;
+        lastSep = rawSep && /[\r\n]/.test(rawSep) ? rawSep : ' ';
+        out += lastSep;
+      } else {
+        lastSep = '';
       }
     }
 
@@ -114,6 +120,7 @@ enum IPA_TYPE {
 class HukChars {
   ipaStressBefore: boolean = false;
   spaceAfter: boolean = false;
+  spaceAfterStr: string = ' ';
   stress: boolean = false;
   padzielPasla: number = 0;
   zycny: boolean = false;
@@ -124,6 +131,8 @@ class HukChars {
     this.str = hukStr;
     this.stress = huk.stress;
     this.spaceAfter = (huk.padzielPasla & (PADZIEL_SLOVY | PADZIEL_PRYNAZOUNIK)) !== 0;
+    const rawSep = huk.wordContext.spaceAfter;
+    this.spaceAfterStr = rawSep && /[\r\n]/.test(rawSep) ? rawSep : ' ';
     this.padzielPasla = huk.padzielPasla;
     this.zycny = !HALOSNYJA.has(huk.bazavyHuk);
 
@@ -185,7 +194,9 @@ export class ToStringIPA extends ToStringBase {
       if (p.zycny && c.zycny && p.str === c.str) {
         p.str += this.getPadvojenyChar();
         p.stress = p.stress || c.stress;
-        p.spaceAfter = c.spaceAfter;
+        const newlineSep = /[\r\n]/.test(p.spaceAfterStr) ? p.spaceAfterStr : '';
+        p.spaceAfter = Boolean(newlineSep) || c.spaceAfter;
+        p.spaceAfterStr = newlineSep || c.spaceAfterStr;
         if (i > 1) {
           hs[i - 2].padzielPasla |= p.padzielPasla;
           p.padzielPasla = 0;
@@ -225,7 +236,7 @@ export class ToStringIPA extends ToStringBase {
       }
       out += h.str;
       if (h.spaceAfter) {
-        out += ' ';
+        out += h.spaceAfterStr;
       }
     }
 

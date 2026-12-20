@@ -1,5 +1,6 @@
 import { convertTextBelG2P } from './belG2P';
 import { convertTextEnG2P } from './enG2P';
+import { normalizeBelarusianNumbersInText } from './belarusianNumberToWords';
 import { isTauriDesktop, stressTextDesktop } from './tauriBridge';
 
 export function isCyrillic(text: string): boolean {
@@ -285,7 +286,8 @@ export function convertPhoneticsLocal(text: string): string {
   if (!text || !text.trim()) return '';
 
   if (isCyrillic(text)) {
-    return stripBrackets(convertTextBelG2P(text, { wrapBrackets: false }));
+    const normalized = normalizeBelarusianNumbersInText(text);
+    return stripBrackets(convertTextBelG2P(normalized, { wrapBrackets: false }));
   } else {
     return stripBrackets(convertTextEnG2P(text));
   }
@@ -347,7 +349,8 @@ export async function getPhoneticTranscription(text: string): Promise<string> {
   // 1. Desktop mode: use native local GrammarDB SQLite directly
   if (isTauriDesktop()) {
     if (isCyrillic(trimmed)) {
-      const stressed = await stressTextDesktop(trimmed);
+      const normalized = normalizeBelarusianNumbersInText(trimmed);
+      const stressed = await stressTextDesktop(normalized);
       return stripBrackets(convertTextBelG2P(stressed, { wrapBrackets: false }));
     }
     return convertPhoneticsLocal(trimmed);
@@ -403,7 +406,8 @@ export async function batchConvertPhonetics(
         continue;
       }
       if (isCyrillic(raw)) {
-        const stressed = await stressTextDesktop(raw);
+        const normalized = normalizeBelarusianNumbersInText(raw);
+        const stressed = await stressTextDesktop(normalized);
         results.push({
           id: entry.id,
           stressed,

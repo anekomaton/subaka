@@ -50,6 +50,13 @@ NIENACISKNYJA = {
     'скрай', 'скрозь', 'скруг', 'срэдзь', 'у', 'ў', 'з', 'к'
 }
 
+YAKANNE_PROCLITICS = {'не', 'без', 'бяз', 'ня'}
+
+CULMINATIVE_CLITICS = {
+    'так', 'там', 'тут', 'быў', 'раз', 'што', 'чым', 'тым', 'дзе', 'як', 'то',
+    'вось', 'ну', 'аж', 'хоць', 'хай', 'дык', 'каб', 'ці', 'ні', 'мо', 'не'
+}
+
 OVERRIDE_DICT = {
     'багатая': 'бага́тая',
     'твае': 'твае́',
@@ -63,6 +70,19 @@ OVERRIDE_DICT = {
     'прабач': 'праба́ч',
     'прабачце': 'праба́чце',
     'аўтаадказчык': 'аўтаадка́зчык',
+    'чапаць': 'чапа́ць',
+    'чапаю': 'чапа́ю',
+    'чапаеш': 'чапа́еш',
+    'чапае': 'чапа́е',
+    'чапаем': 'чапа́ем',
+    'чапаеце': 'чапа́еце',
+    'чапаюць': 'чапа́юць',
+    'чапаў': 'чапа́ў',
+    'чапала': 'чапа́ла',
+    'чапалі': 'чапа́лі',
+    'чапай': 'чапа́й',
+    'чапайце': 'чапа́йце',
+    'чапаючы': 'чапа́ючы',
 }
 
 VOWELS_RE = re.compile(r'[аеёіоуыэюяАЕІОУЫЭЮЯ]')
@@ -226,6 +246,35 @@ def lookup_batch(words):
 
     return results
 
+def apply_culminative_proclitic_stress(text):
+    if not text:
+        return text
+    pattern = re.compile(
+        r"(?<![а-яёіўґА-ЯЁІЎҐa-zA-Z0-9'`’ʼ|\-+\u0301\u00B4])"
+        r"([а-яёіўґА-ЯЁІЎҐ\u0301\u0300+´]+)"
+        r"(\s+)"
+        r"([а-яёіўґА-ЯЁІЎҐ\u0301\u0300+´]+)"
+        r"(?=\s*[^\s\w'`’ʼ|\-+\u0301\u00B4])"
+    )
+
+    def repl(match):
+        w1, sep, w2 = match.group(1), match.group(2), match.group(3)
+        c1 = re.sub(r'[\u0301\u0300+´]', '', w1).lower()
+        if c1 not in YAKANNE_PROCLITICS:
+            return match.group(0)
+        if has_stress_mark(w2):
+            return match.group(0)
+        c2 = re.sub(r'[\u0301\u0300+´]', '', w2).lower()
+        if c2 not in CULMINATIVE_CLITICS:
+            return match.group(0)
+        m = VOWELS_RE.search(w2)
+        if not m:
+            return match.group(0)
+        idx = m.start()
+        return w1 + sep + w2[:idx + 1] + '\u0301' + w2[idx + 1:]
+
+    return pattern.sub(repl, text)
+
 def stress_text(text):
     """Stress all words in a Belarusian text using GrammarDB"""
     words = re.findall(r"[а-яёіўА-ЯЁІЎ'’\u0301\+]+", text)
@@ -241,7 +290,8 @@ def stress_text(text):
             return w
         return batch_map.get(w, w)
     
-    return re.sub(r"[а-яёіўА-ЯЁІЎ'’\u0301\+]+", repl, text)
+    stressed = re.sub(r"[а-яёіўА-ЯЁІЎ'’\u0301\+]+", repl, text)
+    return apply_culminative_proclitic_stress(stressed)
 
 def stress_srt(srt_content):
     """Process an entire SRT subtitle file, stressing only subtitle dialog text lines"""

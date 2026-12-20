@@ -60,6 +60,13 @@ for (const rawLine of nienacisknyjaTxt.split('\n')) {
 // Additional standard unstressed clitics and prepositions
 ['і', 'а', 'ды', 'ў', 'у', 'на', 'да', 'за', 'пад', 'над', 'праз', 'цераз', 'аб', 'ад', 'па', 'як', 'ці', 'ні', 'не', 'без', 'бяз', 'з', 'са', 'пры', 'бы', 'б', 'жа', 'ж', 'хай', 'хоць', 'вось', 'во', 'ну', 'ня'].forEach(w => NIENACISKNYJA.add(w));
 
+export const YAKANNE_PROCLITICS = new Set<string>(['не', 'без', 'бяз', 'ня']);
+
+export const CULMINATIVE_CLITICS = new Set<string>([
+  'так', 'там', 'тут', 'быў', 'раз', 'што', 'чым', 'тым', 'дзе', 'як', 'то',
+  'вось', 'ну', 'аж', 'хоць', 'хай', 'дык', 'каб', 'ці', 'ні', 'мо', 'не'
+]);
+
 const AMOHRAFY = new Map<string, string>();
 for (const rawLine of amohrafyTxt.split('\n')) {
   const line = rawLine.trim();
@@ -88,15 +95,18 @@ export class WordInitialConverter {
   word: string;
   nextWord: WordInitialConverter | null = null;
   appendToNextWord: boolean = false;
+  followedByPunctuation: boolean = false;
   huki: Huk[] = [];
   wordContext: WordContext;
 
   constructor(
     wordToProcess: string,
-    nextWord: WordInitialConverter | null = null
+    nextWord: WordInitialConverter | null = null,
+    followedByPunctuation: boolean = false
   ) {
     this.word = wordToProcess;
     this.nextWord = nextWord;
+    this.followedByPunctuation = followedByPunctuation;
     this.wordContext = { word: wordToProcess };
 
     this.zamienaSimvalau();
@@ -111,6 +121,28 @@ export class WordInitialConverter {
     this.checkNextWord();
     this.word = this.paznacymVybuchnojeG(this.word);
     this.stvarajemBazavyjaHuki();
+    this.applyCulminativeStress();
+  }
+
+  private applyCulminativeStress() {
+    if (!this.nextWord || this.nextWord.nextWord !== null || !this.nextWord.followedByPunctuation) {
+      return;
+    }
+    const curClean = this.word.replace(/[\u0301+]/g, '').toLowerCase();
+    if (!YAKANNE_PROCLITICS.has(curClean)) {
+      return;
+    }
+    const nextClean = this.nextWord.word.replace(/[\u0301+]/g, '').toLowerCase();
+    if (!CULMINATIVE_CLITICS.has(nextClean)) {
+      return;
+    }
+    if (this.nextWord.huki.some(h => h.stress)) {
+      return;
+    }
+    const vowelHuk = this.nextWord.huki.find(h => HALOSNYJA.has(h.bazavyHuk));
+    if (vowelHuk) {
+      vowelHuk.stress = true;
+    }
   }
 
   /**

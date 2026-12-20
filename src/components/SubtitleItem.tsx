@@ -2021,7 +2021,9 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
                       ? 'bg-slate-900/50 text-slate-600 border-slate-800/40 cursor-not-allowed opacity-40'
                       : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-40'
                     : isConvertingPhonetic
-                      ? 'bg-indigo-950/60 border-indigo-800/80 text-indigo-300 animate-pulse cursor-wait'
+                      ? theme === 'dark'
+                        ? 'bg-indigo-950/60 border-indigo-800/80 text-indigo-300 opacity-70 cursor-wait'
+                        : 'bg-indigo-50 border-indigo-200 text-indigo-600 opacity-60 cursor-wait'
                       : theme === 'dark'
                         ? 'text-indigo-300 hover:text-indigo-200 bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-500/30 cursor-pointer'
                         : 'text-indigo-900 hover:text-indigo-950 bg-indigo-100 hover:bg-indigo-200 border-indigo-300 font-bold cursor-pointer'
@@ -2029,7 +2031,7 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
                 title="Канвертаваць картку арыгіналу ў школьную транскрыпцыю"
               >
                 {isConvertingPhonetic ? (
-                  <RefreshCw className="h-2 w-2 animate-spin text-indigo-400 shrink-0" />
+                  <RefreshCw className={`h-2 w-2 animate-spin shrink-0 ${theme === 'dark' ? 'text-indigo-400' : 'text-indigo-600'}`} />
                 ) : (
                   <AudioLines className={`h-2 w-2 shrink-0 ${!entry.text?.trim() ? 'text-slate-600' : 'text-indigo-400'}`} />
                 )}

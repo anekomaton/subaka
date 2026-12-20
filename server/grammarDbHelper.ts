@@ -11,6 +11,7 @@ import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import JSZip from "jszip";
 import { amohrafyTxt } from "../src/belg2p/dataFiles";
+import { applyCulminativeProcliticStress } from "../src/utils/stressHelper";
 
 const CANDIDATE_PATHS = [
   "/tmp/grammardb.sqlite3",
@@ -559,6 +560,19 @@ const OVERRIDE_DICT: Record<string, string> = {
   'прабач': 'праба́ч',
   'прабачце': 'праба́чце',
   'аўтаадказчык': 'аўтаадка́зчык',
+  'чапаць': 'чапа́ць',
+  'чапаю': 'чапа́ю',
+  'чапаеш': 'чапа́еш',
+  'чапае': 'чапа́е',
+  'чапаем': 'чапа́ем',
+  'чапаеце': 'чапа́еце',
+  'чапаюць': 'чапа́юць',
+  'чапаў': 'чапа́ў',
+  'чапала': 'чапа́ла',
+  'чапалі': 'чапа́лі',
+  'чапай': 'чапа́й',
+  'чапайце': 'чапа́йце',
+  'чапаючы': 'чапа́ючы',
 };
 
 function hasStressMark(s: string): boolean {
@@ -832,12 +846,13 @@ export async function stressTextWithGrammarDb(text: string): Promise<string> {
   if (!words) return text;
 
   const batchMap = lookupBatch(words.filter(w => !w.includes('\u0301') && !w.includes('\u0300') && !w.includes('+') && !w.includes('´')));
-  return text.replace(/[\p{L}'’ʼʹʲ\u0300\u0301\+´]+/gu, (w) => {
+  const stressed = text.replace(/[\p{L}'’ʼʹʲ\u0300\u0301\+´]+/gu, (w) => {
     if (w.includes('\u0301') || w.includes('\u0300') || w.includes('+') || w.includes('´')) {
       return w;
     }
     return batchMap[w] || w;
   });
+  return applyCulminativeProcliticStress(stressed);
 }
 
 export async function stressWordsBatchWithGrammarDb(words: string[]): Promise<Record<string, string>> {
