@@ -12,6 +12,42 @@ import { belarusianToPhoneticTTS, addStressToSingleVowelWords } from './phonetic
 export interface SynthesisOptions {
   headers?: Record<string, string>;
   apiKey?: string;
+  signal?: AbortSignal;
+}
+
+function isAbortError(err: any, signal?: AbortSignal): boolean {
+  return Boolean(
+    signal?.aborted ||
+    err?.name === 'AbortError' ||
+    err?.message === 'Aborted'
+  );
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+}
+
+function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (val) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(val);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
 }
 
 /**
@@ -52,7 +88,8 @@ function splitTextIntoTTSChunks(text: string, maxLen = 150): string[] {
 /**
  * Synthesizes voice using Corpus.by Ales API
  */
-async function synthesizeAlesDesktop(cleanText: string): Promise<Blob> {
+async function synthesizeAlesDesktop(cleanText: string, signal?: AbortSignal): Promise<Blob> {
+  throwIfAborted(signal);
   const reqBody = JSON.stringify({
     text: cleanText,
     voice_type: 'ales',
@@ -61,18 +98,21 @@ async function synthesizeAlesDesktop(cleanText: string): Promise<Blob> {
 
   let rawJson = '';
   try {
-    rawJson = await postJsonNative('https://ml1.ssrlab.by/api/tts', reqBody);
-  } catch {
+    rawJson = await withAbort(postJsonNative('https://ml1.ssrlab.by/api/tts', reqBody), signal);
+  } catch (err: any) {
+    if (isAbortError(err, signal)) throw new DOMException('Aborted', 'AbortError');
     // Fallback to fetch
     const resp = await fetch('https://ml1.ssrlab.by/api/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: reqBody,
+      signal,
     });
     if (!resp.ok) throw new Error(`Ales API error: HTTP ${resp.status}`);
     rawJson = await resp.text();
   }
 
+  throwIfAborted(signal);
   const data = JSON.parse(rawJson);
   let audioUrl = typeof data === 'string' ? data : (data?.audio || data?.url);
   if (!audioUrl || typeof audioUrl !== 'string') {
@@ -90,10 +130,12 @@ async function synthesizeAlesDesktop(cleanText: string): Promise<Blob> {
 
   // Fetch audio file
   try {
-    const base64Audio = await fetchAudioBufferNative(audioUrl);
+    const base64Audio = await withAbort(fetchAudioBufferNative(audioUrl), signal);
+    throwIfAborted(signal);
     return base64ToBlob(base64Audio, 'audio/mpeg');
-  } catch {
-    const audioRes = await fetch(audioUrl);
+  } catch (err: any) {
+    if (isAbortError(err, signal)) throw new DOMException('Aborted', 'AbortError');
+    const audioRes = await fetch(audioUrl, { signal });
     if (!audioRes.ok) throw new Error(`Памылка спампоўвання файла TTS Алесь: ${audioRes.status}`);
     return await audioRes.blob();
   }
@@ -102,7 +144,8 @@ async function synthesizeAlesDesktop(cleanText: string): Promise<Blob> {
 /**
  * Synthesizes voice using BelG2P phonetics
  */
-async function synthesizeBelG2PDesktop(rawText: string): Promise<Blob> {
+async function synthesizeBelG2PDesktop(rawText: string, signal?: AbortSignal): Promise<Blob> {
+  throwIfAborted(signal);
   const normalized = normalizeBelarusianNumbersInText(rawText);
   const stressed = addStressToSingleVowelWords(normalized);
   const phoneticText = belarusianToPhoneticTTS(stressed);
@@ -110,31 +153,38 @@ async function synthesizeBelG2PDesktop(rawText: string): Promise<Blob> {
   const arrayBuffers: ArrayBuffer[] = [];
 
   for (const chunk of chunks) {
+    throwIfAborted(signal);
     const trimmed = chunk.trim();
     if (!trimmed) continue;
     let chunkBuffer: ArrayBuffer | null = null;
     const langsToTry = /сфер|сфєр|атмасфер/i.test(trimmed) ? ['ru', 'uk'] : ['uk', 'ru'];
 
     for (const lang of langsToTry) {
+      throwIfAborted(signal);
       const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(trimmed)}&tl=${lang}&total=1&idx=0&textlen=${trimmed.length}&client=tw-ob&prev=input`;
       try {
-        const base64 = await fetchAudioBufferNative(url);
+        const base64 = await withAbort(fetchAudioBufferNative(url), signal);
+        throwIfAborted(signal);
         const blob = base64ToBlob(base64, 'audio/mpeg');
         chunkBuffer = await blob.arrayBuffer();
         break;
-      } catch {
+      } catch (err: any) {
+        if (isAbortError(err, signal)) throw new DOMException('Aborted', 'AbortError');
         try {
           const res = await fetch(url, {
             headers: {
               'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
               'Referer': 'https://translate.google.com/',
             },
+            signal,
           });
           if (res.ok) {
             chunkBuffer = await res.arrayBuffer();
             break;
           }
-        } catch (_) {}
+        } catch (fetchErr: any) {
+          if (isAbortError(fetchErr, signal)) throw new DOMException('Aborted', 'AbortError');
+        }
       }
     }
 
@@ -144,6 +194,7 @@ async function synthesizeBelG2PDesktop(rawText: string): Promise<Blob> {
     arrayBuffers.push(chunkBuffer);
   }
 
+  throwIfAborted(signal);
   return new Blob(arrayBuffers, { type: 'audio/mpeg' });
 }
 
@@ -155,6 +206,9 @@ export async function synthesizeSubtitleAudioUniversal(
   voiceName: string,
   options?: SynthesisOptions
 ): Promise<Blob> {
+  const signal = options?.signal;
+  throwIfAborted(signal);
+
   // 1. Browser mode: forward to Express backend (server.ts)
   if (!isTauriDesktop()) {
     const headers = options?.headers || { 'Content-Type': 'application/json' };
@@ -165,6 +219,7 @@ export async function synthesizeSubtitleAudioUniversal(
         text,
         voiceName,
       }),
+      signal,
     });
 
     if (!response.ok) {
@@ -172,7 +227,9 @@ export async function synthesizeSubtitleAudioUniversal(
       throw new Error(errJson.error || 'Памылка сервера пры сінтэзе');
     }
 
-    return await response.blob();
+    const blob = await response.blob();
+    throwIfAborted(signal);
+    return blob;
   }
 
   // 2. Desktop mode: autonomous client-side / native synthesis
@@ -188,16 +245,17 @@ export async function synthesizeSubtitleAudioUniversal(
   // Ales
   if (requestedVoice === 'Ales') {
     try {
-      return await synthesizeAlesDesktop(cleanText);
-    } catch (alesErr) {
+      return await synthesizeAlesDesktop(cleanText, signal);
+    } catch (alesErr: any) {
+      if (isAbortError(alesErr, signal)) throw new DOMException('Aborted', 'AbortError');
       console.warn('[Desktop Ales Fallback] Falling back to BelG2P:', alesErr);
-      return await synthesizeBelG2PDesktop(cleanText);
+      return await synthesizeBelG2PDesktop(cleanText, signal);
     }
   }
 
   // BelG2P (TTS Маруся)
   if (requestedVoice === 'BelG2P') {
-    return await synthesizeBelG2PDesktop(cleanText);
+    return await synthesizeBelG2PDesktop(cleanText, signal);
   }
 
   // Gemini AI voices (Zephyr, Kore, Puck, Charon, Fenrir)
@@ -235,8 +293,12 @@ export async function synthesizeSubtitleAudioUniversal(
       // In Desktop mode: execute via subaka.exe native process memory space (postJsonNative).
       if (isTauriDesktop()) {
         try {
-          rawResponse = await postJsonNative(url, reqBody, { 'x-goog-api-key': apiKey });
+          rawResponse = await withAbort(
+            postJsonNative(url, reqBody, { 'x-goog-api-key': apiKey }),
+            signal
+          );
         } catch (nativeErr: any) {
+          if (isAbortError(nativeErr, signal)) throw new DOMException('Aborted', 'AbortError');
           console.warn('[Gemini Voice Desktop] Native post failed:', nativeErr);
           throw nativeErr;
         }
@@ -245,6 +307,7 @@ export async function synthesizeSubtitleAudioUniversal(
           method: 'POST',
           headers: authHeaders,
           body: reqBody,
+          signal,
         });
         if (!resp.ok) {
           const errJson = await resp.json().catch(() => ({}));
@@ -253,6 +316,7 @@ export async function synthesizeSubtitleAudioUniversal(
         rawResponse = await resp.text();
       }
 
+      throwIfAborted(signal);
       const result = JSON.parse(rawResponse);
       if (result?.error) {
         throw new Error(result.error.message || `Gemini API error: ${result.error.code}`);
@@ -264,6 +328,7 @@ export async function synthesizeSubtitleAudioUniversal(
       }
       throw new Error('Gemini TTS не адказаў');
     } catch (err: any) {
+      if (isAbortError(err, signal)) throw new DOMException('Aborted', 'AbortError');
       console.warn('[Gemini Voice Desktop error]:', err);
       if (err?.message?.includes('User location is not supported')) {
         throw new Error(`Памылка рэгіёну Google API: User location is not supported. Калі ласка, пераканайцеся, што VPN уключаны для subaka.exe альбо выкарыстоўвайце галасы «Алесь» / «Маруся».`);
@@ -273,5 +338,5 @@ export async function synthesizeSubtitleAudioUniversal(
   }
 
   // Fallback to Ales
-  return await synthesizeAlesDesktop(cleanText);
+  return await synthesizeAlesDesktop(cleanText, signal);
 }

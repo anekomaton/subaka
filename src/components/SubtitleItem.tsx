@@ -27,7 +27,8 @@ import {
   Eye,
   EyeOff,
   Check,
-  BookOpen
+  BookOpen,
+  X
 } from 'lucide-react';
 import { SubtitleEntry, ProofreadIssue } from '../types';
 import { VerbumDictionaryModal } from './VerbumDictionaryModal';
@@ -48,9 +49,9 @@ interface SubtitleItemProps {
   onDelete: () => void;
   onAddAfter: () => void;
   onAddBefore: () => void;
-  onTranslateSingle: (id: string) => Promise<void>;
-  onProofreadSingle?: (id: string) => Promise<void>;
-  onSynthesizeSingle: (id: string, voiceName: string) => Promise<void>;
+  onTranslateSingle: (id: string, signal?: AbortSignal) => Promise<void>;
+  onProofreadSingle?: (id: string, signal?: AbortSignal) => Promise<void>;
+  onSynthesizeSingle: (id: string, voiceName: string, signal?: AbortSignal) => Promise<void>;
   selectedVoice: string;
   theme?: 'dark' | 'light';
   allActors?: string[];
@@ -96,6 +97,10 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
   const origBackdropRef = useRef<HTMLDivElement>(null);
   const transBackdropRef = useRef<HTMLDivElement>(null);
   const [isConvertingPhonetic, setIsConvertingPhonetic] = useState(false);
+  const translateAbortRef = useRef<AbortController | null>(null);
+  const phoneticAbortRef = useRef<AbortController | null>(null);
+  const proofreadAbortRef = useRef<AbortController | null>(null);
+  const synthesizeAbortRef = useRef<AbortController | null>(null);
   const isGrammarDbReady = useGrammarDbStatus();
 
   // Verbum Dictionary modal state
@@ -983,20 +988,33 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
   const handleConvertPhonetic = async (e: React.MouseEvent) => {
     e.stopPropagation();
     onSelect();
+    if (isConvertingPhonetic || phoneticAbortRef.current) {
+      phoneticAbortRef.current?.abort();
+      phoneticAbortRef.current = null;
+      setIsConvertingPhonetic(false);
+      return;
+    }
     const orig = stripSrtTags(localText).trim();
     if (!orig) return;
+    const controller = new AbortController();
+    phoneticAbortRef.current = controller;
     setIsConvertingPhonetic(true);
     try {
-      const phonetic = await getPhoneticTranscription(orig);
+      const phonetic = await getPhoneticTranscription(orig, controller.signal);
+      if (controller.signal.aborted || phoneticAbortRef.current !== controller) return;
       if (phonetic) {
         setLocalTransText(phonetic);
         lastCommittedTransRef.current = phonetic;
         onUpdate({ translatedText: phonetic });
       }
-    } catch (err) {
+    } catch (err: any) {
+      if (controller.signal.aborted || err?.name === 'AbortError') return;
       console.error("Failed to convert phonetics:", err);
     } finally {
-      setIsConvertingPhonetic(false);
+      if (phoneticAbortRef.current === controller) {
+        phoneticAbortRef.current = null;
+        setIsConvertingPhonetic(false);
+      }
     }
   };
 
@@ -1454,30 +1472,54 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
   const handleTranslateClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
     onSelect();
+    if (isTranslating || translateAbortRef.current) {
+      translateAbortRef.current?.abort();
+      translateAbortRef.current = null;
+      setIsTranslating(false);
+      return;
+    }
     if (!entry.text.trim()) return;
+    const controller = new AbortController();
+    translateAbortRef.current = controller;
     setIsTranslating(true);
     try {
-      await onTranslateSingle(entry.id);
-    } catch (err) {
+      await onTranslateSingle(entry.id, controller.signal);
+    } catch (err: any) {
+      if (controller.signal.aborted || err?.name === 'AbortError') return;
       console.error(err);
     } finally {
-      setIsTranslating(false);
+      if (translateAbortRef.current === controller) {
+        translateAbortRef.current = null;
+        setIsTranslating(false);
+      }
     }
   };
 
   const handleSynthesizeClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
     onSelect();
+    if (isSynthesizing || synthesizeAbortRef.current) {
+      synthesizeAbortRef.current?.abort();
+      synthesizeAbortRef.current = null;
+      setIsSynthesizing(false);
+      return;
+    }
     const textToSynth = (entry.translatedText || '').trim();
     if (!textToSynth) return;
 
+    const controller = new AbortController();
+    synthesizeAbortRef.current = controller;
     setIsSynthesizing(true);
     try {
-      await onSynthesizeSingle(entry.id, selectedVoice);
-    } catch (err) {
+      await onSynthesizeSingle(entry.id, selectedVoice, controller.signal);
+    } catch (err: any) {
+      if (controller.signal.aborted || err?.name === 'AbortError') return;
       console.error(err);
     } finally {
-      setIsSynthesizing(false);
+      if (synthesizeAbortRef.current === controller) {
+        synthesizeAbortRef.current = null;
+        setIsSynthesizing(false);
+      }
     }
   };
 
@@ -1487,6 +1529,12 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
 
   const handleProofreadCard = async () => {
     onSelect();
+    if (isProofreadingCard || proofreadAbortRef.current) {
+      proofreadAbortRef.current?.abort();
+      proofreadAbortRef.current = null;
+      setIsProofreadingCard(false);
+      return;
+    }
     if (!hasTransText) return;
     if (entry.proofreadIssues && entry.proofreadIssues.length > 0) {
       if (activeIssue) {
@@ -1496,12 +1544,20 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
       }
       return;
     }
-    if (!onProofreadSingle || isProofreadingCard) return;
+    if (!onProofreadSingle) return;
+    const controller = new AbortController();
+    proofreadAbortRef.current = controller;
     setIsProofreadingCard(true);
     try {
-      await onProofreadSingle(entry.id);
+      await onProofreadSingle(entry.id, controller.signal);
+    } catch (err: any) {
+      if (controller.signal.aborted || err?.name === 'AbortError') return;
+      console.error(err);
     } finally {
-      setIsProofreadingCard(false);
+      if (proofreadAbortRef.current === controller) {
+        proofreadAbortRef.current = null;
+        setIsProofreadingCard(false);
+      }
     }
   };
 
@@ -1992,20 +2048,31 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
               <button
                 type="button"
                 onClick={handleTranslateClick}
-                disabled={isTranslating || !entry.text?.trim()}
-                className={`px-1.5 py-0.5 text-[8px] font-semibold rounded border transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
-                  entry.translatedText 
+                disabled={!isTranslating && !entry.text?.trim()}
+                className={`group px-1.5 py-0.5 text-[8px] font-semibold rounded border transition-all flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                  isTranslating
                     ? theme === 'dark'
-                      ? 'bg-purple-950/30 border-purple-900/40 text-purple-400 hover:bg-purple-900/40 hover:text-purple-200'
-                      : 'bg-purple-50 border-purple-200 text-purple-800 hover:bg-purple-100'
-                    : theme === 'dark'
-                      ? 'bg-purple-500/20 border-purple-500/40 text-purple-200 hover:bg-purple-500/30 hover:text-white'
-                      : 'bg-purple-100 border-purple-300 text-purple-950 hover:bg-purple-200 font-bold'
-                } ${isTranslating ? 'opacity-60 cursor-wait' : ''} ${!entry.text?.trim() ? 'opacity-50 cursor-not-allowed' : ''}`}
-                title="Перакласці гэтую картку праз Gemini"
+                      ? 'bg-purple-500/25 border-purple-400/60 text-purple-200 hover:bg-rose-500/25 hover:border-rose-400/60 hover:text-rose-200 cursor-pointer'
+                      : 'bg-purple-100 border-purple-400 text-purple-900 hover:bg-rose-100 hover:border-rose-400 hover:text-rose-800 cursor-pointer'
+                    : !entry.text?.trim()
+                      ? theme === 'dark'
+                        ? 'bg-purple-500/20 border-purple-500/40 text-purple-200 opacity-50 cursor-not-allowed'
+                        : 'bg-purple-100 border-purple-300 text-purple-950 font-bold opacity-50 cursor-not-allowed'
+                      : entry.translatedText
+                        ? theme === 'dark'
+                          ? 'bg-purple-950/30 border-purple-900/40 text-purple-400 hover:bg-purple-900/40 hover:text-purple-200 cursor-pointer'
+                          : 'bg-purple-50 border-purple-200 text-purple-800 hover:bg-purple-100 cursor-pointer'
+                        : theme === 'dark'
+                          ? 'bg-purple-500/20 border-purple-500/40 text-purple-200 hover:bg-purple-500/30 hover:text-white cursor-pointer'
+                          : 'bg-purple-100 border-purple-300 text-purple-950 hover:bg-purple-200 font-bold cursor-pointer'
+                }`}
+                title={isTranslating ? "Націсніце, каб адмяніць пераклад" : "Перакласці гэтую картку праз Gemini"}
               >
                 {isTranslating ? (
-                  <RefreshCw className="h-2 w-2 animate-spin text-purple-400 shrink-0" />
+                  <>
+                    <RefreshCw className="h-2 w-2 animate-spin text-purple-400 shrink-0 group-hover:hidden" />
+                    <X className="h-2 w-2 text-rose-400 shrink-0 hidden group-hover:block" />
+                  </>
                 ) : (
                   <Sparkles className="h-2 w-2 text-purple-400 shrink-0" />
                 )}
@@ -2014,24 +2081,27 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
               <button
                 type="button"
                 onClick={handleConvertPhonetic}
-                disabled={isConvertingPhonetic || !entry.text?.trim()}
-                className={`px-1.5 py-0.5 text-[8px] font-bold rounded border transition-all flex items-center gap-1 shrink-0 whitespace-nowrap ${
-                  !entry.text?.trim()
+                disabled={!isConvertingPhonetic && !entry.text?.trim()}
+                className={`group px-1.5 py-0.5 text-[8px] font-bold rounded border transition-all flex items-center gap-1 shrink-0 whitespace-nowrap ${
+                  isConvertingPhonetic
                     ? theme === 'dark'
-                      ? 'bg-slate-900/50 text-slate-600 border-slate-800/40 cursor-not-allowed opacity-40'
-                      : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-40'
-                    : isConvertingPhonetic
+                      ? 'bg-indigo-950/60 border-indigo-500/60 text-indigo-200 hover:bg-rose-500/25 hover:border-rose-400/60 hover:text-rose-200 cursor-pointer'
+                      : 'bg-indigo-100 border-indigo-400 text-indigo-800 hover:bg-rose-100 hover:border-rose-400 hover:text-rose-800 cursor-pointer'
+                    : !entry.text?.trim()
                       ? theme === 'dark'
-                        ? 'bg-indigo-950/60 border-indigo-800/80 text-indigo-300 opacity-70 cursor-wait'
-                        : 'bg-indigo-50 border-indigo-200 text-indigo-600 opacity-60 cursor-wait'
+                        ? 'bg-slate-900/50 text-slate-600 border-slate-800/40 cursor-not-allowed opacity-40'
+                        : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-40'
                       : theme === 'dark'
                         ? 'text-indigo-300 hover:text-indigo-200 bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-500/30 cursor-pointer'
                         : 'text-indigo-900 hover:text-indigo-950 bg-indigo-100 hover:bg-indigo-200 border-indigo-300 font-bold cursor-pointer'
                 }`}
-                title="Канвертаваць картку арыгіналу ў школьную транскрыпцыю"
+                title={isConvertingPhonetic ? "Націсніце, каб адмяніць арфаэпічную канвертацыю" : "Канвертаваць картку арыгіналу ў школьную транскрыпцыю"}
               >
                 {isConvertingPhonetic ? (
-                  <RefreshCw className={`h-2 w-2 animate-spin shrink-0 ${theme === 'dark' ? 'text-indigo-400' : 'text-indigo-600'}`} />
+                  <>
+                    <RefreshCw className={`h-2 w-2 animate-spin shrink-0 group-hover:hidden ${theme === 'dark' ? 'text-indigo-400' : 'text-indigo-600'}`} />
+                    <X className={`h-2 w-2 shrink-0 hidden group-hover:block ${theme === 'dark' ? 'text-rose-400' : 'text-rose-600'}`} />
+                  </>
                 ) : (
                   <AudioLines className={`h-2 w-2 shrink-0 ${!entry.text?.trim() ? 'text-slate-600' : 'text-indigo-400'}`} />
                 )}
@@ -2313,32 +2383,41 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
                     onSelect();
                     handleProofreadCard();
                   }}
-                  disabled={!hasTransText || isProofreadingCard}
-                  className={`text-[8.5px] font-bold px-1.5 py-0.5 rounded border transition-all flex items-center gap-0.5 whitespace-nowrap shrink-0 shadow-xs ${
-                    !hasTransText
+                  disabled={!isProofreadingCard && !hasTransText}
+                  className={`group text-[8.5px] font-bold px-1.5 py-0.5 rounded border transition-all flex items-center gap-0.5 whitespace-nowrap shrink-0 shadow-xs ${
+                    isProofreadingCard
                       ? theme === 'dark'
-                        ? 'bg-slate-800/40 text-slate-500 border-slate-700/50 opacity-40 cursor-not-allowed'
-                        : 'bg-slate-100 text-slate-400 border-slate-200 opacity-40 cursor-not-allowed'
-                      : entry.proofreadIssues !== undefined
+                        ? 'bg-purple-500/25 text-purple-200 border-purple-400/60 hover:bg-rose-500/25 hover:border-rose-400/60 hover:text-rose-200 cursor-pointer'
+                        : 'bg-purple-100 text-purple-900 border-purple-400 hover:bg-rose-100 hover:border-rose-400 hover:text-rose-800 cursor-pointer'
+                      : !hasTransText
                         ? theme === 'dark'
-                          ? 'bg-slate-800/80 text-slate-400 border-slate-700/80 hover:bg-slate-700/80 hover:text-slate-300 cursor-pointer'
-                          : 'bg-slate-200/90 text-slate-500 border-slate-300 hover:bg-slate-300 hover:text-slate-700 cursor-pointer'
-                        : theme === 'dark'
-                          ? 'bg-purple-500/20 text-purple-200 border-purple-500/40 hover:bg-purple-500/35 hover:text-white cursor-pointer'
-                          : 'bg-purple-100 text-purple-900 border-purple-300 hover:bg-purple-200 font-bold cursor-pointer'
+                          ? 'bg-slate-800/40 text-slate-500 border-slate-700/50 opacity-40 cursor-not-allowed'
+                          : 'bg-slate-100 text-slate-400 border-slate-200 opacity-40 cursor-not-allowed'
+                        : entry.proofreadIssues !== undefined
+                          ? theme === 'dark'
+                            ? 'bg-slate-800/80 text-slate-400 border-slate-700/80 hover:bg-slate-700/80 hover:text-slate-300 cursor-pointer'
+                            : 'bg-slate-200/90 text-slate-500 border-slate-300 hover:bg-slate-300 hover:text-slate-700 cursor-pointer'
+                          : theme === 'dark'
+                            ? 'bg-purple-500/20 text-purple-200 border-purple-500/40 hover:bg-purple-500/35 hover:text-white cursor-pointer'
+                            : 'bg-purple-100 text-purple-900 border-purple-300 hover:bg-purple-200 font-bold cursor-pointer'
                   }`}
                   title={
-                    !hasTransText
-                      ? 'Пераклад пусты: няма тэксту для праверкі правапісу'
-                      : entry.proofreadIssues && entry.proofreadIssues.length > 0
-                        ? `Заўвагі AI (${entry.proofreadIssues.length}): націсніце, каб паказаць (Alt+1)`
-                        : entry.proofreadIssues !== undefined
-                          ? 'Праверана AI: памылак не знойдзена (Alt+1)'
-                          : 'Праверыць гэтую картку AI (Alt+1)'
+                    isProofreadingCard
+                      ? 'Націсніце, каб адмяніць праверку AI (Alt+1)'
+                      : !hasTransText
+                        ? 'Пераклад пусты: няма тэксту для праверкі правапісу'
+                        : entry.proofreadIssues && entry.proofreadIssues.length > 0
+                          ? `Заўвагі AI (${entry.proofreadIssues.length}): націсніце, каб паказаць (Alt+1)`
+                          : entry.proofreadIssues !== undefined
+                            ? 'Праверана AI: памылак не знойдзена (Alt+1)'
+                            : 'Праверыць гэтую картку AI (Alt+1)'
                   }
                 >
                   {isProofreadingCard ? (
-                    <RefreshCw className="w-2.5 h-2.5 animate-spin text-purple-400 shrink-0" />
+                    <>
+                      <RefreshCw className="w-2.5 h-2.5 animate-spin text-purple-400 shrink-0 group-hover:hidden" />
+                      <X className="w-2.5 h-2.5 text-rose-400 shrink-0 hidden group-hover:block" />
+                    </>
                   ) : (
                     <Sparkles className={`w-2.5 h-2.5 shrink-0 ${
                       !hasTransText
@@ -3111,16 +3190,40 @@ export const SubtitleItem: React.FC<SubtitleItemProps> = ({
         <div className="flex flex-wrap items-center gap-1">
           {/* Voiceover Speech synthesis trigger */}
           <button
+            type="button"
             onClick={handleSynthesizeClick}
-            disabled={isGenerating || !entry.translatedText?.trim()}
-            className={`px-1.5 py-0.5 text-[8.5px] font-semibold border rounded-md transition-all flex items-center gap-0.5 ${
-              entry.audioUrl
-                ? theme === 'dark' ? 'bg-slate-950 border-slate-850 text-slate-400 hover:text-white' : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
-                : theme === 'dark' ? 'bg-indigo-600/10 border-indigo-500/20 text-indigo-400 hover:bg-indigo-600/25' : 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100'
-            } ${!entry.translatedText?.trim() ? 'opacity-50 cursor-not-allowed' : ''}`}
-            title={entry.translatedText?.trim() ? "Агучыць пераклад" : "Спачатку перакладзіце альбо ўвядзіце тэкст перакладу"}
+            disabled={!isSynthesizing && (isGenerating || !entry.translatedText?.trim())}
+            className={`group px-1.5 py-0.5 text-[8.5px] font-semibold border rounded-md transition-all flex items-center gap-0.5 ${
+              isSynthesizing
+                ? theme === 'dark'
+                  ? 'bg-indigo-600/20 border-indigo-400/60 text-indigo-200 hover:bg-rose-500/25 hover:border-rose-400/60 hover:text-rose-200 cursor-pointer'
+                  : 'bg-indigo-100 border-indigo-400 text-indigo-800 hover:bg-rose-100 hover:border-rose-400 hover:text-rose-800 cursor-pointer'
+                : !entry.translatedText?.trim()
+                  ? theme === 'dark'
+                    ? 'bg-indigo-600/10 border-indigo-500/20 text-indigo-400 opacity-50 cursor-not-allowed'
+                    : 'bg-indigo-50 border-indigo-200 text-indigo-700 opacity-50 cursor-not-allowed'
+                  : entry.audioUrl
+                    ? theme === 'dark'
+                      ? 'bg-slate-950 border-slate-850 text-slate-400 hover:text-white cursor-pointer'
+                      : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200 cursor-pointer'
+                    : theme === 'dark'
+                      ? 'bg-indigo-600/10 border-indigo-500/20 text-indigo-400 hover:bg-indigo-600/25 cursor-pointer'
+                      : 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100 cursor-pointer'
+            }`}
+            title={
+              isSynthesizing
+                ? "Націсніце, каб адмяніць агучванне"
+                : entry.translatedText?.trim()
+                  ? "Агучыць пераклад"
+                  : "Спачатку перакладзіце альбо ўвядзіце тэкст перакладу"
+            }
           >
-            {isGenerating ? (
+            {isSynthesizing ? (
+              <>
+                <RefreshCw className="h-2 w-2 animate-spin text-indigo-400 shrink-0 group-hover:hidden" />
+                <X className="h-2 w-2 text-rose-400 shrink-0 hidden group-hover:block" />
+              </>
+            ) : isGenerating ? (
               <RefreshCw className="h-2 w-2 animate-spin text-slate-400 shrink-0" />
             ) : (
               <Volume2 className="h-2 w-2 shrink-0" />

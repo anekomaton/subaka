@@ -2221,7 +2221,7 @@ export default function App() {
   };
 
   // INLINE TRADUCTION INDIVIDUAL
-  const handleTranslateSingle = async (id: string) => {
+  const handleTranslateSingle = async (id: string, signal?: AbortSignal) => {
     const target = subtitles.find((sub) => sub.id === id);
     if (!target || !target.text.trim()) return;
 
@@ -2233,7 +2233,14 @@ export default function App() {
         return;
       }
       try {
-        const translations = await desktopTranslateBatch([{ id: target.id, text: target.text }], 'Belarusian', apiKey, 'gemini-flash-lite-latest');
+        const translations = await desktopTranslateBatch(
+          [{ id: target.id, text: target.text }],
+          'Belarusian',
+          apiKey,
+          'gemini-flash-lite-latest',
+          { signal }
+        );
+        if (signal?.aborted) return;
         if (translations && translations.length > 0) {
           handleUpdateSubtitle(id, {
             translatedText: translations[0].translatedText,
@@ -2241,6 +2248,10 @@ export default function App() {
           addToast("Частковы пераклад паспяховы", "success");
         }
       } catch (err: any) {
+        if (signal?.aborted || err?.name === 'AbortError' || err?.message === 'Aborted') {
+          addToast("Пераклад карткі адменены.", "info");
+          return;
+        }
         addToast(err.message || "Памылка перакладу", "error");
         throw err;
       }
@@ -2256,6 +2267,7 @@ export default function App() {
           autoSpellCheck,
           model: "gemini-flash-lite-latest",
         }),
+        signal,
       });
 
       if (!response.ok) {
@@ -2263,6 +2275,7 @@ export default function App() {
         throw new Error(errData.error || "Тэхнічная памылка сервера пры перакладзе");
       }
       const data = await response.json();
+      if (signal?.aborted) return;
 
       if (data.translations && data.translations.length > 0) {
         handleUpdateSubtitle(id, {
@@ -2271,13 +2284,17 @@ export default function App() {
         addToast("Частковы пераклад паспяховы", "success");
       }
     } catch (err: any) {
+      if (signal?.aborted || err?.name === 'AbortError') {
+        addToast("Пераклад карткі адменены.", "info");
+        return;
+      }
       addToast(err.message || "Памылка перакладу", "error");
       throw err;
     }
   };
 
   // INLINE TTS INDIVIDUAL
-  const handleSynthesizeSingle = async (id: string, voiceName: string) => {
+  const handleSynthesizeSingle = async (id: string, voiceName: string, signal?: AbortSignal) => {
     const targetIndex = subtitles.findIndex((sub) => sub.id === id);
     if (targetIndex !== -1) {
       setActiveSubtitleIndex(targetIndex);
@@ -2303,7 +2320,9 @@ export default function App() {
     try {
       const blob = await synthesizeSubtitleAudioUniversal(synthText, safeVoice, {
         headers: getApiHeaders({ "Content-Type": "application/json" }),
+        signal,
       });
+      if (signal?.aborted) return;
       cacheAudioBlob(id, blob);
       
       const newUrl = URL.createObjectURL(blob);
@@ -2314,6 +2333,10 @@ export default function App() {
       const voiceLabel = safeVoice === 'Ales' ? 'TTS Алесь' : safeVoice === 'BelG2P' ? 'TTS Маруся' : `AI ${safeVoice}`;
       addToast(`Голас (${voiceLabel}) паспяхова згенераваны і падключаны`, "success");
     } catch (err: any) {
+      if (signal?.aborted || err?.name === 'AbortError' || err?.message === 'Aborted') {
+        addToast("Агучванне карткі адменена.", "info");
+        return;
+      }
       const errMsg = err.message || "Не ўдалося сінтэзаваць голас";
       const isQuota = errMsg.includes("Quota") || errMsg.includes("ліміт") || errMsg.includes("429") || errMsg.includes("RESOURCE_EXHAUSTED");
       
@@ -3335,7 +3358,7 @@ export default function App() {
   };
 
   // PROOFREAD SINGLE SUBTITLE CARD (called from SubtitleItem)
-  const handleProofreadSingleCard = async (id: string) => {
+  const handleProofreadSingleCard = async (id: string, signal?: AbortSignal) => {
     const target = subtitles.find((sub) => sub.id === id);
     if (!target || !(target.translatedText || "").trim()) {
       addToast("Няма тэксту перакладу для праверкі", "info");
@@ -3351,7 +3374,13 @@ export default function App() {
       }
       addToast("Праверка карткі AI...", "info");
       try {
-        const results = await desktopProofreadBatch([{ id: target.id, text: target.translatedText }], apiKey);
+        const results = await desktopProofreadBatch(
+          [{ id: target.id, text: target.translatedText }],
+          apiKey,
+          undefined,
+          { signal }
+        );
+        if (signal?.aborted) return;
         const match = results.find((r) => String(r.id) === String(id));
         const issues = match?.issues || [];
         setSubtitles((prev) =>
@@ -3364,6 +3393,10 @@ export default function App() {
           addToast("Памылак не знойдзена.", "success");
         }
       } catch (err: any) {
+        if (signal?.aborted || err?.name === 'AbortError' || err?.message === 'Aborted') {
+          addToast("Праверка карткі адменена.", "info");
+          return;
+        }
         addToast(err.message || "Памылка праверкі карткі", "error");
       }
       return;
@@ -3375,6 +3408,7 @@ export default function App() {
         method: "POST",
         headers: getApiHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ entries: [{ id: target.id, text: target.translatedText }] }),
+        signal,
       });
 
       if (!response.ok) {
@@ -3383,6 +3417,7 @@ export default function App() {
       }
 
       const data = await response.json();
+      if (signal?.aborted) return;
       if (data.results && Array.isArray(data.results)) {
         const match = data.results.find((r: any) => String(r.id) === String(id));
         const issues = match?.issues || [];
@@ -3397,6 +3432,10 @@ export default function App() {
         }
       }
     } catch (err: any) {
+      if (signal?.aborted || err?.name === 'AbortError') {
+        addToast("Праверка карткі адменена.", "info");
+        return;
+      }
       addToast(err.message || "Памылка праверкі карткі", "error");
     }
   };

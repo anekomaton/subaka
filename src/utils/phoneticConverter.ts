@@ -342,15 +342,21 @@ export async function stressSrtOnline(srtContent: string): Promise<string> {
  * Атрымаць фанетычную транскрыпцыю для аднаго радка:
  * Выкарыстоўвае GrammarDB (для дакладных націскаў) + BelG2P (для правіл асіміляцыі і фанетыкі)
  */
-export async function getPhoneticTranscription(text: string): Promise<string> {
+export async function getPhoneticTranscription(text: string, signal?: AbortSignal): Promise<string> {
   const trimmed = (text || '').trim();
   if (!trimmed) return '';
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
 
   // 1. Desktop mode: use native local GrammarDB SQLite directly
   if (isTauriDesktop()) {
     if (isCyrillic(trimmed)) {
       const normalized = normalizeBelarusianNumbersInText(trimmed);
       const stressed = await stressTextDesktop(normalized);
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
       return stripBrackets(convertTextBelG2P(stressed, { wrapBrackets: false }));
     }
     return convertPhoneticsLocal(trimmed);
@@ -363,17 +369,32 @@ export async function getPhoneticTranscription(text: string): Promise<string> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         entries: [{ id: 'single', text: trimmed }]
-      })
+      }),
+      signal,
     });
+
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
 
     if (res.ok) {
       const data = await res.json();
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
       if (data.results && data.results.length > 0 && data.results[0].phonetic) {
         return stripBrackets(data.results[0].phonetic);
       }
     }
-  } catch (e) {
+  } catch (e: any) {
+    if (signal?.aborted || e?.name === 'AbortError') {
+      throw e;
+    }
     console.warn('Phonetics API call fallback to local G2P:', e);
+  }
+
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
   }
 
   // Лакальны фалбэк
