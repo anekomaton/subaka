@@ -7,6 +7,17 @@ export function isCyrillic(text: string): boolean {
   return /[а-яёіўґ]/i.test(text);
 }
 
+/**
+ * Вызначае, ці тэкст прызначаны для англійскай фанетычнай транскрыпцыі.
+ * Англійская транскрыпцыя ўжываецца толькі калі ў тэксце ёсць лацінскія літары і няма кірыліцы.
+ * Лічбы і нявызначаны тэкст без літар па змаўчанні апрацоўваюцца па-беларуску.
+ */
+export function isEnglishPhoneticText(text: string): boolean {
+  if (!text) return false;
+  const plain = text.replace(/<[^>]+>/g, '');
+  return !isCyrillic(plain) && /[a-z]/i.test(plain);
+}
+
 export function stripBrackets(str: string): string {
   return (str || '')
     .trim()
@@ -285,7 +296,7 @@ export function normalizeSchoolTranscriptionForSpeech(text: string): string {
 export function convertPhoneticsLocal(text: string): string {
   if (!text || !text.trim()) return '';
 
-  if (isCyrillic(text)) {
+  if (!isEnglishPhoneticText(text)) {
     const normalized = normalizeBelarusianNumbersInText(text);
     return stripBrackets(convertTextBelG2P(normalized, { wrapBrackets: false }));
   } else {
@@ -351,7 +362,7 @@ export async function getPhoneticTranscription(text: string, signal?: AbortSigna
 
   // 1. Desktop mode: use native local GrammarDB SQLite directly
   if (isTauriDesktop()) {
-    if (isCyrillic(trimmed)) {
+    if (!isEnglishPhoneticText(trimmed)) {
       const normalized = normalizeBelarusianNumbersInText(trimmed);
       const stressed = await stressTextDesktop(normalized);
       if (signal?.aborted) {
@@ -426,7 +437,7 @@ export async function batchConvertPhonetics(
         results.push({ id: entry.id, phonetic: '' });
         continue;
       }
-      if (isCyrillic(raw)) {
+      if (!isEnglishPhoneticText(raw)) {
         const normalized = normalizeBelarusianNumbersInText(raw);
         const stressed = await stressTextDesktop(normalized);
         results.push({

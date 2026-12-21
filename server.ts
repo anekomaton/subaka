@@ -781,10 +781,17 @@ app.post("/api/phonetics", async (req, res) => {
     const cleanedResults: { id: any; phonetic: string; stressed?: string }[] = [];
     const nonCyrillicEntries: any[] = [];
 
-    // Для беларускай мовы (кірыліцы) спачатку пераўтвараем лічбы ў словы, расстаўляем націскі з GrammarDB, потым BelG2P
+    // Для беларускай мовы (кірыліцы) і нявызначанага тэксту без лацініцы (напрыклад, адны лічбы)
+    // спачатку пераўтвараем лічбы ў словы, расстаўляем націскі з GrammarDB, потым BelG2P
     for (const e of entries) {
       const text = String(e.text || "").trim();
-      if (/[а-яёіўґ]/i.test(text)) {
+      if (!text) {
+        cleanedResults.push({ id: e.id, phonetic: "" });
+        continue;
+      }
+      const plainText = text.replace(/<[^>]+>/g, "");
+      const isEnglish = !/[а-яёіўґ]/i.test(plainText) && /[a-z]/i.test(plainText);
+      if (!isEnglish) {
         const normalizedText = normalizeBelarusianNumbersInText(text);
         const stressedText = await stressTextWithGrammarDb(normalizedText);
         cleanedResults.push({
