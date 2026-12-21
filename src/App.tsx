@@ -25,6 +25,7 @@ import {
   srtTimeToSeconds, 
   secondsToSrtTime,
   stringifySrt,
+  stringifyTranslatedSrtForEmbed,
   parseSrt,
   getOverlappingSubtitleIds,
   mergeSubtitlesByTime,
@@ -78,7 +79,9 @@ import {
   logDesktopWarn,
   logDesktopInfo,
   runWhisperTranscribeDesktop,
-  cancelWhisperTranscribeDesktop
+  cancelWhisperTranscribeDesktop,
+  pickSaveVideoWithSubsDialog,
+  embedSubtitleTrackNative
 } from './utils/tauriBridge';
 import { synthesizeSubtitleAudioUniversal } from './utils/synthesisClient';
 import { useSingleBrowserTab } from './utils/useSingleBrowserTab';
@@ -1699,6 +1702,7 @@ export default function App() {
   }, [grammarDbStatus]);
 
   const [isMergingFull, setIsMergingFull] = useState(false);
+  const [isEmbeddingVideo, setIsEmbeddingVideo] = useState(false);
 
   // Helper to obtain sanitized project name for file exports
   const getEffectiveProjectName = useCallback(() => {
@@ -1750,6 +1754,58 @@ export default function App() {
     const assContent = stringifyAss(subtitles, true, originalAssHeader);
     const res = await downloadFile(assContent, fileName, "text/x-ssa;charset=utf-8;");
     if (res) addToast("Перакладзеныя субцітры (.ass) захаваныя", "success");
+  };
+
+  const handleEmbedTranslatedSrtToVideo = async () => {
+    if (!isTauriDesktop() || isEmbeddingVideo) return;
+
+    const sourcePath: string = ((mediaFile as any)?.desktopPath || (mediaFile as any)?.path || '').trim();
+    if (!sourcePath) {
+      const msg = 'Не знойдзены шлях да зыходнага відэафайла для ўкладвання субцітраў.';
+      addStatusMessage(msg, 'error');
+      logDesktopError('SubtitleEmbed', msg);
+      return;
+    }
+
+    const srtContent = stringifyTranslatedSrtForEmbed(subtitles);
+    if (!srtContent) {
+      const msg = 'Няма тэксту ў полі «пераклад» для ўкладвання субцітраў.';
+      addStatusMessage(msg, 'error');
+      logDesktopError('SubtitleEmbed', msg);
+      return;
+    }
+
+    try {
+      const chosenOutputPath = await pickSaveVideoWithSubsDialog(sourcePath);
+      if (!chosenOutputPath) return;
+
+      setIsEmbeddingVideo(true);
+      addStatusMessage('Укладванне беларускіх субцітраў перакладу ў відэафайл...', 'info');
+
+      const result = await embedSubtitleTrackNative(sourcePath, chosenOutputPath, srtContent);
+      const savedFileName = result.output_path.split(/[/\\]/).pop() || result.output_path;
+      const renamedNote = result.renamed_due_to_same_path
+        ? ' (выбраны зыходны файл — захавана побач з суфіксам _belsub)'
+        : '';
+
+      addStatusMessage(
+        `Субцітры перакладу ўкладзеныя: файл «${savedFileName}», дарожка «${result.track_title}» (мова: bel)${renamedNote}`,
+        'success'
+      );
+      logDesktopInfo('SubtitleEmbed', 'Embedded translated soft-subtitle track', {
+        trackTitle: result.track_title,
+        subtitleIndex: result.subtitle_index,
+        language: result.language,
+        renamedDueToSamePath: result.renamed_due_to_same_path,
+      });
+    } catch (err: any) {
+      const errText = err?.message || String(err);
+      const msg = `Не ўдалося ўкласці субцітры ў відэафайл: ${errText}`;
+      addStatusMessage(msg, 'error');
+      logDesktopError('SubtitleEmbed', 'Failed to embed subtitle track', { error: errText });
+    } finally {
+      setIsEmbeddingVideo(false);
+    }
   };
 
   const handleDownloadTranslatedByActorSrt = async () => {
@@ -4252,6 +4308,8 @@ export default function App() {
         onDownloadOriginal={handleDownloadOriginal}
         onDownloadFullVoiceover={handleDownloadFullVoiceover}
         isMergingFull={isMergingFull}
+        onEmbedTranslatedSrtToVideo={handleEmbedTranslatedSrtToVideo}
+        isEmbeddingVideo={isEmbeddingVideo}
         isTranslatingAll={isTranslatingAll}
         onTranslateAll={() => handleTranslateAll()}
         onCancelTranslate={handleCancelTranslate}

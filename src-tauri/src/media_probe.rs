@@ -46,6 +46,16 @@ pub struct ExtractionProgressPayload {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EmbedSubtitleResult {
+    pub output_path: String,
+    pub track_title: String,
+    pub subtitle_index: usize,
+    pub belarusian_count_before: usize,
+    pub language: String,
+    pub renamed_due_to_same_path: bool,
+}
+
 pub struct MediaProbeService;
 
 impl MediaProbeService {
@@ -634,6 +644,290 @@ impl MediaProbeService {
                 Err(format!("FFmpeg subtitle extraction failed: {}", e))
             }
         }
+    }
+
+    fn is_belarusian_lang(lang: Option<&str>) -> bool {
+        let Some(raw) = lang else {
+            return false;
+        };
+        let l = raw.trim().to_lowercase();
+        matches!(l.as_str(), "bel" | "be" | "blr" | "by")
+            || l.starts_with("be-")
+            || l.starts_with("be_")
+    }
+
+    fn normalize_path_for_compare(path: &str) -> String {
+        let normalized = path.trim().replace('\\', "/");
+        if cfg!(windows) {
+            normalized.to_lowercase()
+        } else {
+            normalized
+        }
+    }
+
+    fn append_belsub_suffix(path: &str, fallback_ext: &str) -> String {
+        let p = Path::new(path);
+        let parent = p.parent().unwrap_or_else(|| Path::new(""));
+        let stem = p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("video");
+        let ext = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(fallback_ext);
+        parent
+            .join(format!("{}_belsub.{}", stem, ext))
+            .to_string_lossy()
+            .to_string()
+    }
+
+    fn resolve_belarusian_track_title(
+        base_title: &str,
+        existing_subtitles: &[SubtitleTrackInfo],
+    ) -> (String, usize) {
+        let bel_tracks: Vec<&SubtitleTrackInfo> = existing_subtitles
+            .iter()
+            .filter(|t| Self::is_belarusian_lang(t.language.as_deref()))
+            .collect();
+        let bel_count = bel_tracks.len();
+
+        let clean_base = base_title.trim();
+        let base = if clean_base.is_empty() {
+            "subtitles"
+        } else {
+            clean_base
+        };
+
+        if bel_count == 0 {
+            return (base.to_string(), 0);
+        }
+
+        let existing_bel_titles: std::collections::HashSet<String> = bel_tracks
+            .iter()
+            .filter_map(|t| t.title.as_deref())
+            .map(|t| t.trim().to_lowercase())
+            .collect();
+
+        // If any Belarusian subtitle track already exists (even with a different title), start from _2
+        let mut n = bel_count + 1;
+        loop {
+            let candidate = format!("{}_{}", base, n);
+            if !existing_bel_titles.contains(&candidate.to_lowercase()) {
+                return (candidate, bel_count);
+            }
+            n += 1;
+        }
+    }
+
+    pub fn embed_subtitle_track(
+        app: &AppHandle,
+        input_path: &str,
+        output_path: &str,
+        srt_content: &str,
+    ) -> Result<EmbedSubtitleResult, String> {
+        let in_p = Path::new(input_path);
+        if !in_p.exists() {
+            return Err(format!("Зыходны відэафайл не знойдзены: {}", input_path));
+        }
+
+        let in_ext = in_p
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if in_ext != "mkv" && in_ext != "mp4" {
+            return Err(format!(
+                "Падтрымліваюцца толькі файлы .mkv і .mp4 (атрымана .{}).",
+                in_ext
+            ));
+        }
+
+        if srt_content.trim().is_empty() {
+            return Err("Няма перакладзеных субцітраў для ўкладвання.".into());
+        }
+
+        // Probe existing streams to count subtitle tracks and detect existing Belarusian tracks
+        let probe = Self::probe_file(app, input_path)?;
+        let existing_sub_count = probe.subtitle_tracks.len();
+
+        let base_title = in_p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("subtitles");
+        let (track_title, bel_count_before) =
+            Self::resolve_belarusian_track_title(base_title, &probe.subtitle_tracks);
+
+        // Ensure output extension matches input container (no video format conversion)
+        let mut target_out_str = output_path.trim().to_string();
+        if target_out_str.is_empty() {
+            target_out_str = Self::append_belsub_suffix(input_path, &in_ext);
+        } else {
+            let out_ext_opt = Path::new(&target_out_str)
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_lowercase());
+            match out_ext_opt {
+                None => {
+                    target_out_str = format!("{}.{}", target_out_str, in_ext);
+                }
+                Some(ref out_ext) if out_ext != &in_ext => {
+                    return Err(format!(
+                        "Фармат выхаднога файла (.{}) павінен супадаць з зыходным (.{}).",
+                        out_ext, in_ext
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
+
+        // If user selected the exact same file path as the source video, save next to it with _belsub suffix
+        let same_path = Self::normalize_path_for_compare(&target_out_str)
+            == Self::normalize_path_for_compare(input_path);
+        let final_output_path = if same_path {
+            Self::append_belsub_suffix(input_path, &in_ext)
+        } else {
+            target_out_str
+        };
+
+        let out_p = Path::new(&final_output_path);
+        if let Some(parent) = out_p.parent() {
+            if !parent.as_os_str().is_empty() && !parent.exists() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("Не ўдалося стварыць папку для захавання: {}", e))?;
+            }
+        }
+
+        // Write UTF-8 SRT to temp file
+        let temp_dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let temp_srt_file = temp_dir.join(format!("subaka_embed_{}_{}.srt", pid, now));
+        let temp_srt_path = temp_srt_file.to_string_lossy().to_string();
+        std::fs::write(&temp_srt_file, srt_content.as_bytes())
+            .map_err(|e| format!("Не ўдалося стварыць часовы файл SRT: {}", e))?;
+
+        struct TempFileGuard(std::path::PathBuf);
+        impl Drop for TempFileGuard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let _srt_guard = TempFileGuard(temp_srt_file.clone());
+
+        // Write muxed output to a temporary sibling file, then rename atomically on success
+        let out_parent = out_p.parent().unwrap_or_else(|| Path::new("."));
+        let out_stem = out_p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("video");
+        let temp_out_file = out_parent.join(format!(
+            "{}_subaka_tmp_{}_{}.{}",
+            out_stem, pid, now, in_ext
+        ));
+        let temp_out_path = temp_out_file.to_string_lossy().to_string();
+        let _temp_out_guard = TempFileGuard(temp_out_file.clone());
+
+        let sub_codec_flag = format!("-c:s:{}", existing_sub_count);
+        let sub_codec = if in_ext == "mp4" { "mov_text" } else { "srt" };
+        let meta_lang_flag = format!("-metadata:s:s:{}", existing_sub_count);
+        let meta_lang_val = "language=bel";
+        let meta_title_flag = format!("-metadata:s:s:{}", existing_sub_count);
+        let meta_title_val = format!("title={}", track_title);
+        let disposition_flag = format!("-disposition:s:{}", existing_sub_count);
+
+        let args = vec![
+            "-y",
+            "-i",
+            input_path,
+            "-i",
+            &temp_srt_path,
+            "-map",
+            "0:v",
+            "-map",
+            "0:a?",
+            "-map",
+            "0:s?",
+            "-map",
+            "1:0",
+            "-c",
+            "copy",
+            &sub_codec_flag,
+            sub_codec,
+            &meta_lang_flag,
+            meta_lang_val,
+            &meta_title_flag,
+            &meta_title_val,
+            &disposition_flag,
+            "0",
+            &temp_out_path,
+        ];
+
+        let run_result = if let Ok(sidecar) = app.shell().sidecar("ffmpeg") {
+            let res = tauri::async_runtime::block_on(sidecar.args(&args).output());
+            match res {
+                Ok(out) => {
+                    if out.status.success() {
+                        Ok(())
+                    } else {
+                        Err(String::from_utf8_lossy(&out.stderr).to_string())
+                    }
+                }
+                Err(_) => Self::run_system_extract(&args, &temp_out_path).map(|_| ()),
+            }
+        } else {
+            Self::run_system_extract(&args, &temp_out_path).map(|_| ())
+        };
+
+        if let Err(err) = run_result {
+            let clean_err = sanitize_sensitive_info(&err);
+            log::error!(
+                "[MediaProbe] Subtitle embedding failed for {}: {}",
+                sanitize_path_str(input_path),
+                clean_err
+            );
+            return Err(format!("Памылка FFmpeg пры ўкладванні субцітраў: {}", clean_err));
+        }
+
+        if !temp_out_file.exists() {
+            log::error!(
+                "[MediaProbe] Subtitle embedding completed without output file for {}",
+                sanitize_path_str(input_path)
+            );
+            return Err("FFmpeg завяршыўся, але выхадны файл не быў створаны.".into());
+        }
+
+        // Replace target file if user chose to overwrite a different existing file (or prior _belsub file)
+        if out_p.exists() {
+            let _ = std::fs::remove_file(out_p);
+        }
+        std::fs::rename(&temp_out_file, out_p).map_err(|e| {
+            let msg = format!("Не ўдалося захаваць выніковы відэафайл: {}", e);
+            log::error!("[MediaProbe] {}", sanitize_sensitive_info(&msg));
+            msg
+        })?;
+
+        log::info!(
+            "[MediaProbe] Embedded Belarusian soft-sub track '{}' (s:{}, lang=bel) into {}",
+            track_title,
+            existing_sub_count,
+            sanitize_path_str(&final_output_path)
+        );
+
+        Ok(EmbedSubtitleResult {
+            output_path: final_output_path,
+            track_title,
+            subtitle_index: existing_sub_count,
+            belarusian_count_before: bel_count_before,
+            language: "bel".to_string(),
+            renamed_due_to_same_path: same_path,
+        })
     }
 
     pub fn prepare_compatible_video(

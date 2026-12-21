@@ -1,5 +1,5 @@
 use crate::grammar_db::{GrammarDbManager, GrammarDbStatus, GrammarSearchResult};
-use crate::media_probe::{MediaProbeResult, MediaProbeService};
+use crate::media_probe::{EmbedSubtitleResult, MediaProbeResult, MediaProbeService};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -139,6 +139,20 @@ pub async fn extract_subtitle_track(
     })
     .await
     .map_err(|e| format!("Памылка патоку пры здабыванні субцітраў: {}", e))?
+}
+
+#[tauri::command]
+pub async fn embed_subtitle_track(
+    app: AppHandle,
+    input_path: String,
+    output_path: String,
+    srt_content: String,
+) -> Result<EmbedSubtitleResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        MediaProbeService::embed_subtitle_track(&app, &input_path, &output_path, &srt_content)
+    })
+    .await
+    .map_err(|e| format!("Памылка патоку пры ўкладванні субцітраў: {}", e))?
 }
 
 #[tauri::command]

@@ -1179,6 +1179,107 @@ export function stringifySrt(entries: SubtitleEntry[], useTranslation: boolean =
 }
 
 /**
+ * Removes ASS/SSA override blocks like {...} and all HTML/XML tags except basic <b>, <i>, <u> formatting.
+ * Uses linear-time indexOf scans to avoid regex backtracking.
+ */
+function sanitizeSrtTextForEmbed(raw: string): string {
+  if (!raw) return '';
+  const normalizedLines = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+  // 1. Strip {...} override tag blocks linearly
+  let withoutBraces = '';
+  let i = 0;
+  while (i < normalizedLines.length) {
+    const openIdx = normalizedLines.indexOf('{', i);
+    if (openIdx === -1) {
+      withoutBraces += normalizedLines.slice(i);
+      break;
+    }
+    const closeIdx = normalizedLines.indexOf('}', openIdx + 1);
+    if (closeIdx === -1) {
+      withoutBraces += normalizedLines.slice(i);
+      break;
+    }
+    withoutBraces += normalizedLines.slice(i, openIdx);
+    i = closeIdx + 1;
+  }
+
+  // 2. Keep only basic <b>, </b>, <i>, </i>, <u>, </u> tags (normalized to lowercase)
+  let result = '';
+  let pos = 0;
+  while (pos < withoutBraces.length) {
+    const lt = withoutBraces.indexOf('<', pos);
+    if (lt === -1) {
+      result += withoutBraces.slice(pos);
+      break;
+    }
+    const gt = withoutBraces.indexOf('>', lt + 1);
+    if (gt === -1) {
+      result += withoutBraces.slice(pos);
+      break;
+    }
+    result += withoutBraces.slice(pos, lt);
+    const tagInner = withoutBraces.slice(lt + 1, gt).trim().toLowerCase();
+    if (
+      tagInner === 'b' ||
+      tagInner === '/b' ||
+      tagInner === 'i' ||
+      tagInner === '/i' ||
+      tagInner === 'u' ||
+      tagInner === '/u'
+    ) {
+      result += `<${tagInner}>`;
+    }
+    pos = gt + 1;
+  }
+
+  return result.trim();
+}
+
+/**
+ * Checks whether sanitized SRT text contains any visible non-tag characters.
+ */
+function hasVisibleSubtitleText(text: string): boolean {
+  let plain = '';
+  let pos = 0;
+  while (pos < text.length) {
+    const lt = text.indexOf('<', pos);
+    if (lt === -1) {
+      plain += text.slice(pos);
+      break;
+    }
+    const gt = text.indexOf('>', lt + 1);
+    if (gt === -1) {
+      plain += text.slice(pos);
+      break;
+    }
+    plain += text.slice(pos, lt);
+    pos = gt + 1;
+  }
+  return plain.trim().length > 0;
+}
+
+/**
+ * Encodes ONLY the translatedText field into clean SRT for soft-sub embedding:
+ * - Never falls back to original text
+ * - Skips empty/whitespace-only entries (and entries with only empty tags)
+ * - Keeps only <b>, <i>, <u> formatting without styles
+ */
+export function stringifyTranslatedSrtForEmbed(entries: SubtitleEntry[]): string {
+  const blocks: string[] = [];
+  let cueIndex = 1;
+  for (const entry of entries) {
+    const rawTranslation = entry.translatedText ?? '';
+    if (!rawTranslation.trim()) continue;
+    const cleanText = sanitizeSrtTextForEmbed(rawTranslation);
+    if (!hasVisibleSubtitleText(cleanText)) continue;
+    blocks.push(`${cueIndex}\n${entry.startTime} --> ${entry.endTime}\n${cleanText}`);
+    cueIndex += 1;
+  }
+  return blocks.length > 0 ? `${blocks.join('\n\n')}\n` : '';
+}
+
+/**
  * Sanitizes project name for use in file names:
  * Replaces spaces and other non-alphanumeric characters with underscores.
  * E.g. "Майстар і Маргарыта (Эпізод 1)" -> "Майстар_і_Маргарыта_Эпізод_1"

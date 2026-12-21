@@ -509,6 +509,60 @@ export async function extractSubtitleTrackNative(
   });
 }
 
+export interface EmbedSubtitleResult {
+  output_path: string;
+  track_title: string;
+  subtitle_index: number;
+  belarusian_count_before: number;
+  language: string;
+  renamed_due_to_same_path: boolean;
+}
+
+/**
+ * Opens native OS save dialog restricted to the source video's container extension (.mkv or .mp4)
+ */
+export async function pickSaveVideoWithSubsDialog(sourcePath: string): Promise<string | null> {
+  if (!isTauriDesktop() || !sourcePath) return null;
+  const cleanPath = sourcePath.trim().replace(/^["']|["']$/g, '');
+  const lastSep = Math.max(cleanPath.lastIndexOf('/'), cleanPath.lastIndexOf('\\'));
+  const dir = lastSep >= 0 ? cleanPath.slice(0, lastSep + 1) : '';
+  const fileName = lastSep >= 0 ? cleanPath.slice(lastSep + 1) : cleanPath;
+  const lastDot = fileName.lastIndexOf('.');
+  const stem = lastDot > 0 ? fileName.slice(0, lastDot) : fileName;
+  const ext = lastDot > 0 ? fileName.slice(lastDot + 1).toLowerCase() : '';
+  if (ext !== 'mkv' && ext !== 'mp4') {
+    return null;
+  }
+
+  const defaultPath = `${dir}${stem}_belsub.${ext}`;
+  const filterName = ext === 'mkv' ? 'Matroska Video (*.mkv)' : 'MP4 Video (*.mp4)';
+
+  const selected = await save({
+    defaultPath,
+    filters: [{ name: filterName, extensions: [ext] }],
+  });
+
+  return typeof selected === 'string' && selected.trim() ? selected.trim() : null;
+}
+
+/**
+ * Embeds clean translated SRT as a Belarusian soft-subtitle track into the source .mkv/.mp4 video
+ */
+export async function embedSubtitleTrackNative(
+  inputPath: string,
+  outputPath: string,
+  srtContent: string
+): Promise<EmbedSubtitleResult> {
+  if (!isTauriDesktop()) {
+    throw new Error('Native subtitle embedding is only supported in desktop mode');
+  }
+  return await invoke<EmbedSubtitleResult>('embed_subtitle_track', {
+    inputPath,
+    outputPath,
+    srtContent,
+  });
+}
+
 /**
  * Native audio fetch via curl in Tauri
  */

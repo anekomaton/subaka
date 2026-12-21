@@ -51,6 +51,8 @@ interface HeaderProps {
   onDownloadOriginal?: () => void;
   onDownloadFullVoiceover: () => void;
   isMergingFull: boolean;
+  onEmbedTranslatedSrtToVideo?: () => void;
+  isEmbeddingVideo?: boolean;
   isTranslatingAll?: boolean;
   onTranslateAll?: () => void;
   onCancelTranslate?: () => void;
@@ -114,6 +116,8 @@ export default function Header({
   onDownloadOriginal,
   onDownloadFullVoiceover,
   isMergingFull,
+  onEmbedTranslatedSrtToVideo,
+  isEmbeddingVideo,
   isTranslatingAll,
   onTranslateAll,
   onCancelTranslate,
@@ -270,8 +274,17 @@ export default function Header({
   };
 
   const hasSubtitles = subtitles.length > 0;
+  const hasTranslation = subtitles.some((s) => Boolean(s.translatedText && s.translatedText.trim().length > 0));
   const hasVoiceoverAudio = subtitles.some((s) => !!s.audioUrl);
   const hasMedia = !!mediaFile || (!!mediaFileName && mediaFileName.trim().length > 0);
+  const desktopVideoPath: string = ((mediaFile as any)?.desktopPath || (mediaFile as any)?.path || '').trim();
+  const desktopVideoExt = desktopVideoPath.split(/[/\\]/).pop()?.split('.').pop()?.toLowerCase() || '';
+  const canEmbedTranslatedSubs =
+    isTauriDesktop() &&
+    hasTranslation &&
+    Boolean(desktopVideoPath) &&
+    (desktopVideoExt === 'mkv' || desktopVideoExt === 'mp4') &&
+    Boolean(onEmbedTranslatedSrtToVideo);
   const canSave = hasSubtitles;
   const isAnyHeaderDropdownOpen = isUploadDropdownOpen || isSubDownloadOpen || isFontSizeOpen;
 
@@ -1159,6 +1172,32 @@ export default function Header({
                             {isMergingFull ? 'звядзенне агучкі...' : 'зах.агучку.wav'}
                           </span>
                           <span className="text-[9px] text-slate-400">Поўная зведзеная агучка (.wav)</span>
+                        </div>
+                      </button>
+                    </>
+                  )}
+
+                  {/* Embed translated soft-subs into source MKV/MP4 (Tauri desktop only) */}
+                  {canEmbedTranslatedSubs && (
+                    <>
+                      <div className={`my-1 border-t ${theme === 'dark' ? 'border-slate-800' : 'border-slate-100'}`} />
+
+                      <button
+                        onClick={() => {
+                          setIsSubDownloadOpen(false);
+                          onEmbedTranslatedSrtToVideo?.();
+                        }}
+                        disabled={isEmbeddingVideo}
+                        className={`px-3 py-1.5 text-left flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
+                          theme === 'dark' ? 'hover:bg-purple-950/40 text-purple-300 hover:text-purple-200' : 'hover:bg-purple-50 text-purple-700 hover:text-purple-800'
+                        }`}
+                      >
+                        <Film className="h-3.5 w-3.5 text-purple-500 dark:text-purple-400 shrink-0" />
+                        <div className="flex flex-col">
+                          <span className="font-semibold text-[11px] text-purple-600 dark:text-purple-400">
+                            {isEmbeddingVideo ? 'укладванне субцітраў...' : 'зах.відэа.з.пер.суб.'}
+                          </span>
+                          <span className="text-[9px] text-slate-400">Укласці пераклад дарожкай (.{desktopVideoExt})</span>
                         </div>
                       </button>
                     </>
