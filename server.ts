@@ -796,6 +796,25 @@ function stripHtmlTags(input: string): string {
   return result;
 }
 
+/**
+ * Checks whether the string contains a '[' followed by a ']' on the same line
+ * in linear O(n) time without regular expressions or backtracking.
+ */
+function hasBracketedText(input: string): boolean {
+  let seenOpen = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (ch === "[") {
+      seenOpen = true;
+    } else if (ch === "]") {
+      if (seenOpen) return true;
+    } else if (ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") {
+      seenOpen = false;
+    }
+  }
+  return false;
+}
+
 // Phonetics conversion endpoint (BelG2P School transcription for Belarusian with GrammarDB stress, Google Translate IPA for English)
 app.post("/api/phonetics", async (req, res) => {
   try {
@@ -964,7 +983,7 @@ function prepareTextForSpeech(rawText: string, isPhonetic = false): string {
   let text = stripHtmlTags(rawText).trim();
 
   // If text is phonetic or contains school transcription markers / IPA
-  if (isPhonetic || /\[.*\]/.test(text) || text.includes("͡") || text.includes("':") || /([а-яёіўґ]):/.test(text) || /[\u035F\u0331\u0332\u032Aːˑˈ]/.test(text)) {
+  if (isPhonetic || hasBracketedText(text) || text.includes("͡") || text.includes("':") || /([а-яёіўґ]):/.test(text) || /[\u035F\u0331\u0332\u032Aːˑˈ]/.test(text)) {
     text = phoneticToSpeechPronunciation(text);
   }
 
@@ -1197,7 +1216,7 @@ async function synthesizeBelG2PVoice(rawText: string): Promise<Buffer> {
   // Калі тэкст ужо мае націскі або з'яўляецца фанетычнай транскрыпцыяй, захоўваем іх.
   // Калі націскаў яшчэ няма, аўтаматычна прастаўляем аўтэнтычныя беларускія націскі праз GrammarDB (2.38M слоў).
   let textWithStress = normalizedText;
-  const isPhoneticInput = /\[.*\]/.test(normalizedText) || 
+  const isPhoneticInput = hasBracketedText(normalizedText) || 
                          /[\u0361\u035F\u035C\u0331\u0332_‿ːˑ]/.test(normalizedText) || 
                          /([а-яёіўґ])['’]:/.test(normalizedText) || 
                          /[ɣɦɡʐʒʂʃʋβwɫɱɔɛɨɪəɐ]/.test(normalizedText) ||
@@ -1307,7 +1326,7 @@ app.post("/api/synthesize", async (req, res) => {
     // 3. Gemini AI voices (Zephyr, Kore, Puck, Charon, Fenrir)
     const isGeminiVoice = VALID_GEMINI_VOICES.includes(requestedVoice);
     const effectiveVoice = isGeminiVoice ? requestedVoice : "Ales";
-    const isPhonetic = /\[.*\]/.test(rawText) || rawText.includes("͡") || rawText.includes("':");
+    const isPhonetic = hasBracketedText(rawText) || rawText.includes("͡") || rawText.includes("':");
     const textToSpeech = prepareTextForSpeech(rawText, isPhonetic);
 
     try {
