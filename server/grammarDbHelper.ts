@@ -870,6 +870,63 @@ export interface GrammarDbSearchResult {
   dbReady?: boolean;
 }
 
+/**
+ * Returns strict grammatical paradigm wordforms for a Belarusian word (no LIKE prefix compounds).
+ * Used by corpus search so searching "кніга" matches "кнігі/кнізе/кнігу..." rather than "кнігавыдавецтва".
+ */
+export function getExactWordParadigmForms(query: string): string[] {
+  const q = query.trim();
+  const db = getDb();
+  if (!q || !db) return [];
+
+  const clean = cleanWord(q);
+  if (!clean) return [];
+
+  const variants = getUAlternationVariants(clean);
+  const out: string[] = [];
+  const seen = new Set<string>();
+
+  try {
+    const stmtExact = db.prepare("SELECT DISTINCT word, paradigm_id FROM words WHERE word = ? LIMIT 10");
+    const paradigmIds = new Set<number>();
+
+    for (const v of variants) {
+      const rows = stmtExact.all(v) as Array<{ word: string; paradigm_id: number }>;
+      for (const r of rows) {
+        if (r && typeof r.paradigm_id === 'number') {
+          paradigmIds.add(r.paradigm_id);
+        }
+      }
+      if (rows.length === 0 && v.includes('е')) {
+        const yoRows = stmtExact.all(v.replace(/е/g, 'ё')) as Array<{ word: string; paradigm_id: number }>;
+        for (const r of yoRows) {
+          if (r && typeof r.paradigm_id === 'number') {
+            paradigmIds.add(r.paradigm_id);
+          }
+        }
+      }
+    }
+
+    if (paradigmIds.size > 0) {
+      const pdgStmt = db.prepare("SELECT DISTINCT word FROM words WHERE paradigm_id = ? LIMIT 80");
+      for (const pid of paradigmIds) {
+        const rows = pdgStmt.all(pid) as Array<{ word: string }>;
+        for (const r of rows) {
+          const w = (r?.word || '').trim().toLowerCase();
+          if (w && !seen.has(w)) {
+            seen.add(w);
+            out.push(w);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[GrammarDB] getExactWordParadigmForms error:', err);
+  }
+
+  return out;
+}
+
 export function searchWordInGrammarDb(query: string): GrammarDbSearchResult {
   const q = query.trim();
   const db = getDb();

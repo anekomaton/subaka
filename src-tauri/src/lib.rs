@@ -287,6 +287,8 @@ pub fn run() {
             run_whisper_transcribe,
             download_whisper_bundle,
             cancel_whisper_download,
+            get_korpus_offline_status,
+            read_korpus_range_native,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBaka desktop application");

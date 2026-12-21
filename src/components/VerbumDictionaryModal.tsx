@@ -10,6 +10,9 @@ import {
 } from '../types/verbum';
 import { useVerbumDbFullStatus } from '../utils/useVerbumDbStatus';
 import { isTauriDesktop, lookupDesktopVerbum, fetchVerbumOnlineNative } from '../utils/tauriBridge';
+import { KorpusControlsBar, KorpusResultsView } from './KorpusResultsView';
+import { runKorpusClientSearch } from '../utils/korpusClient';
+import type { KorpusDoneEvent, KorpusProgress, KorpusResult, KorpusSourceType } from '../types/korpus';
 
 interface VerbumDictionaryModalProps {
   isOpen: boolean;
@@ -78,12 +81,135 @@ export const VerbumDictionaryModal: React.FC<VerbumDictionaryModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [articles, setArticles] = useState<VerbumArticle[]>([]);
   const [lastSearchedWord, setLastSearchedWord] = useState('');
+
+  // Corpus tab state (inactive by default until user clicks "Корпус")
+  const [isKorpusActive, setIsKorpusActive] = useState(false);
+  const [korpusAllForms, setKorpusAllForms] = useState(true);
+  const [korpusIncludeSites, setKorpusIncludeSites] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('subaka_korpus_include_sites');
+      return saved === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [korpusSearching, setKorpusSearching] = useState(false);
+  const [korpusError, setKorpusError] = useState<string | null>(null);
+  const [korpusItems, setKorpusItems] = useState<KorpusResult[]>([]);
+  const [korpusForms, setKorpusForms] = useState<string[]>([]);
+  const [korpusProgress, setKorpusProgress] = useState<KorpusProgress | null>(null);
+  const [korpusDone, setKorpusDone] = useState<KorpusDoneEvent | null>(null);
+  const [korpusSource, setKorpusSource] = useState<KorpusSourceType | null>(null);
+  const [korpusCached, setKorpusCached] = useState(false);
+  const [korpusSearchedWord, setKorpusSearchedWord] = useState('');
+  const korpusAbortRef = useRef<AbortController | null>(null);
   
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Sync initial query when opened
+  const stopKorpusSearch = () => {
+    if (korpusAbortRef.current) {
+      korpusAbortRef.current.abort();
+      korpusAbortRef.current = null;
+    }
+    setKorpusSearching(false);
+  };
+
+  const performKorpusSearch = async (
+    searchWord: string,
+    options?: { append?: boolean; startCursor?: number; allForms?: boolean; includeSites?: boolean }
+  ) => {
+    const term = searchWord.trim();
+    if (!term) return;
+
+    const useAllForms = options?.allForms ?? korpusAllForms;
+    const useIncludeSites = options?.includeSites ?? korpusIncludeSites;
+    const isAppend = Boolean(options?.append);
+    const startCursor = isAppend ? (options?.startCursor ?? 0) : 0;
+
+    stopKorpusSearch();
+    const controller = new AbortController();
+    korpusAbortRef.current = controller;
+
+    setKorpusSearching(true);
+    setKorpusError(null);
+    setKorpusSearchedWord(term);
+    if (!isAppend) {
+      setKorpusItems([]);
+      setKorpusForms([]);
+      setKorpusProgress(null);
+      setKorpusDone(null);
+      setKorpusCached(false);
+    } else {
+      setKorpusDone(null);
+    }
+
+    const seenIds = new Set<string>(isAppend ? korpusItems.map((i) => i.id) : []);
+
+    try {
+      await runKorpusClientSearch({
+        query: term,
+        allForms: useAllForms,
+        includeSites: useIncludeSites,
+        startCursor,
+        maxResults: 20,
+        signal: controller.signal,
+        onEvent: (ev) => {
+          if (korpusAbortRef.current !== controller) return;
+          if (ev.type === 'meta') {
+            setKorpusForms(ev.forms);
+            setKorpusSource(ev.source);
+            setKorpusCached(Boolean(ev.cached));
+          } else if (ev.type === 'match') {
+            if (!seenIds.has(ev.item.id)) {
+              seenIds.add(ev.item.id);
+              setKorpusItems((prev) => [...prev, ev.item]);
+            }
+          } else if (ev.type === 'progress') {
+            setKorpusProgress(ev.progress);
+          } else if (ev.type === 'done') {
+            setKorpusDone(ev);
+            setKorpusSource(ev.source);
+          } else if (ev.type === 'error') {
+            setKorpusError(ev.message);
+          }
+        },
+      });
+    } catch (err: any) {
+      if (controller.signal.aborted || err?.name === 'AbortError') {
+        return;
+      }
+      console.error('[Korpus Modal] Search error:', err);
+      setKorpusError(err?.message || 'Не ўдалося выканаць пошук у корпусе');
+    } finally {
+      if (korpusAbortRef.current === controller) {
+        korpusAbortRef.current = null;
+        setKorpusSearching(false);
+      }
+    }
+  };
+
+  // Cleanup corpus stream on unmount
+  useEffect(() => {
+    return () => {
+      if (korpusAbortRef.current) {
+        korpusAbortRef.current.abort();
+        korpusAbortRef.current = null;
+      }
+    };
+  }, []);
+
+  // Sync initial query when opened (always reset Korpus tab to inactive on open)
   useEffect(() => {
     if (isOpen) {
+      stopKorpusSearch();
+      setIsKorpusActive(false);
+      setKorpusItems([]);
+      setKorpusForms([]);
+      setKorpusProgress(null);
+      setKorpusDone(null);
+      setKorpusError(null);
+      setKorpusSearchedWord('');
+      setKorpusCached(false);
       const clean = (initialQuery || '').trim();
       setQuery(clean);
       if (clean) {
@@ -99,6 +225,8 @@ export const VerbumDictionaryModal: React.FC<VerbumDictionaryModalProps> = ({
         inputRef.current?.select();
         inputRef.current?.focus();
       }, 50);
+    } else {
+      stopKorpusSearch();
     }
   }, [isOpen, initialQuery]);
 
@@ -220,7 +348,40 @@ function formatVerbumContent(rawHtml: string): string {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    performSearch(query);
+    if (isKorpusActive) {
+      performKorpusSearch(query);
+    } else {
+      performSearch(query);
+    }
+  };
+
+  const handleOpenKorpusTab = () => {
+    setIsKorpusActive(true);
+    const term = query.trim() || lastSearchedWord.trim();
+    if (term && (korpusSearchedWord !== term || (korpusItems.length === 0 && !korpusSearching && !korpusDone))) {
+      performKorpusSearch(term);
+    }
+  };
+
+  const handleToggleKorpusAllForms = (val: boolean) => {
+    setKorpusAllForms(val);
+    const term = query.trim() || korpusSearchedWord.trim();
+    if (term) {
+      performKorpusSearch(term, { allForms: val });
+    }
+  };
+
+  const handleToggleKorpusIncludeSites = (val: boolean) => {
+    setKorpusIncludeSites(val);
+    try {
+      localStorage.setItem('subaka_korpus_include_sites', String(val));
+    } catch {
+      // ignore
+    }
+    const term = query.trim() || korpusSearchedWord.trim();
+    if (term) {
+      performKorpusSearch(term, { includeSites: val });
+    }
   };
 
   // Filter articles based on active section and includeGrammarDb toggle
@@ -356,10 +517,12 @@ function formatVerbumContent(rawHtml: string): string {
 
             <button
               type="submit"
-              disabled={isLoading || !query.trim()}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 disabled:opacity-50 disabled:pointer-events-none text-white font-bold text-xs shadow-md transition-all flex items-center gap-1.5 shrink-0 cursor-pointer"
+              disabled={(isKorpusActive ? korpusSearching : isLoading) || !query.trim()}
+              className={`px-4 py-2 rounded-xl active:scale-95 disabled:opacity-50 disabled:pointer-events-none text-white font-bold text-xs shadow-md transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                isKorpusActive ? 'bg-teal-600 hover:bg-teal-500' : 'bg-indigo-600 hover:bg-indigo-500'
+              }`}
             >
-              {isLoading ? (
+              {(isKorpusActive ? korpusSearching : isLoading) ? (
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <CornerDownLeft className="w-3.5 h-3.5" />
@@ -378,12 +541,18 @@ function formatVerbumContent(rawHtml: string): string {
                 Слоўнікі:
               </span>
               {VERBUM_SECTIONS.map((sec) => {
-                const isActive = sectionFilter === sec.id;
+                const isActive = !isKorpusActive && sectionFilter === sec.id;
                 return (
                   <button
                     key={sec.id}
                     type="button"
-                    onClick={() => handleSetSectionFilter(sec.id)}
+                    onClick={() => {
+                      if (isKorpusActive) {
+                        stopKorpusSearch();
+                        setIsKorpusActive(false);
+                      }
+                      handleSetSectionFilter(sec.id);
+                    }}
                     className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all cursor-pointer whitespace-nowrap ${
                       isActive
                         ? isDark
@@ -420,9 +589,27 @@ function formatVerbumContent(rawHtml: string): string {
                 />
                 <span>Грамбаза</span>
               </label>
+
+              {/* Separate Tab Button: Корпус (inactive until clicked) */}
+              <button
+                type="button"
+                onClick={handleOpenKorpusTab}
+                className={`ml-1 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all cursor-pointer whitespace-nowrap ${
+                  isKorpusActive
+                    ? isDark
+                      ? 'bg-teal-600 border-teal-500 text-white shadow-xs'
+                      : 'bg-teal-600 border-teal-600 text-white shadow-xs'
+                    : isDark
+                      ? 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                      : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+                title="Пошук сказаў па ўсіх словаформах у корпусе (alex73/bnkorpus)"
+              >
+                Корпус
+              </button>
             </div>
 
-            {lastSearchedWord && !isLoading && (
+            {!isKorpusActive && lastSearchedWord && !isLoading && (
               <span className={`text-[11px] font-medium shrink-0 ${
                 isDark ? 'text-slate-400' : 'text-slate-500'
               }`}>
@@ -430,10 +617,49 @@ function formatVerbumContent(rawHtml: string): string {
               </span>
             )}
           </div>
+
+          {isKorpusActive && (
+            <KorpusControlsBar
+              isDark={isDark}
+              searchedWord={korpusSearchedWord}
+              itemsCount={korpusItems.length}
+              allForms={korpusAllForms}
+              onToggleAllForms={handleToggleKorpusAllForms}
+              includeSites={korpusIncludeSites}
+              onToggleIncludeSites={handleToggleKorpusIncludeSites}
+              isSearching={korpusSearching}
+              onStop={stopKorpusSearch}
+              forms={korpusForms}
+              progress={korpusProgress}
+              source={korpusSource}
+              cached={korpusCached}
+            />
+          )}
         </div>
 
         {/* Modal Body / Results Container */}
         <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 divide-y divide-slate-800/40 dark:divide-slate-800/40">
+          {isKorpusActive ? (
+            <KorpusResultsView
+              isDark={isDark}
+              searchedWord={korpusSearchedWord}
+              isSearching={korpusSearching}
+              onLoadMore={() => {
+                if (korpusDone?.nextCursor != null) {
+                  performKorpusSearch(korpusSearchedWord || query, {
+                    append: true,
+                    startCursor: korpusDone.nextCursor,
+                  });
+                }
+              }}
+              onRetry={() => performKorpusSearch(query || korpusSearchedWord)}
+              error={korpusError}
+              items={korpusItems}
+              forms={korpusForms}
+              done={korpusDone}
+            />
+          ) : (
+          <>
           {isLoading && (
             <div className="flex flex-col items-center justify-center py-12 gap-3">
               <RefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
@@ -565,6 +791,8 @@ function formatVerbumContent(rawHtml: string): string {
                 );
               })}
             </div>
+          )}
+          </>
           )}
         </div>
       </div>

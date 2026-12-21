@@ -1973,4 +1973,120 @@ pub async fn run_whisper_transcribe(
     .map_err(|e| format!("Памылка патоку Whisper: {}", e))?
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KorpusOfflineStatus {
+    pub available: bool,
+    pub byte_length: u64,
+    pub size_mb: f64,
+    pub path: Option<String>,
+}
+
+fn resolve_korpus_parquet_path(app: &AppHandle) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+
+    // 1. Program resources directory: <exe_dir>/resources/korpus.parquet
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            candidates.push(exe_dir.join("resources").join("korpus.parquet"));
+            candidates.push(exe_dir.join("korpus.parquet"));
+        }
+    }
+
+    // 2. Resource dir bundled with desktop application
+    if let Ok(res_dir) = app.path().resource_dir() {
+        candidates.push(res_dir.join("resources").join("korpus.parquet"));
+        candidates.push(res_dir.join("korpus.parquet"));
+    }
+
+    // 3. App local data directory (e.g. %LOCALAPPDATA%/SUBaka/resources/korpus.parquet)
+    if let Ok(app_dir) = app.path().app_local_data_dir() {
+        candidates.push(app_dir.join("resources").join("korpus.parquet"));
+        candidates.push(app_dir.join("korpus.parquet"));
+    }
+
+    // 4. Current working directory (useful during local development)
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("resources").join("korpus.parquet"));
+        candidates.push(cwd.join("korpus.parquet"));
+    }
+
+    for candidate in candidates {
+        if let Ok(meta) = fs::metadata(&candidate) {
+            if meta.is_file() && meta.len() > 1024 {
+                return Some(candidate);
+            }
+        }
+    }
+
+    None
+}
+
+#[tauri::command]
+pub fn get_korpus_offline_status(app: AppHandle) -> KorpusOfflineStatus {
+    if let Some(path) = resolve_korpus_parquet_path(&app) {
+        if let Ok(meta) = fs::metadata(&path) {
+            let len = meta.len();
+            let size_mb = (len as f64) / (1024.0 * 1024.0);
+            return KorpusOfflineStatus {
+                available: true,
+                byte_length: len,
+                size_mb: (size_mb * 10.0).round() / 10.0,
+                path: Some(path.to_string_lossy().to_string()),
+            };
+        }
+    }
+    KorpusOfflineStatus {
+        available: false,
+        byte_length: 0,
+        size_mb: 0.0,
+        path: None,
+    }
+}
+
+#[tauri::command]
+pub async fn read_korpus_range_native(
+    app: AppHandle,
+    offset: u64,
+    length: u64,
+) -> Result<String, String> {
+    const MAX_RANGE_BYTES: u64 = 16 * 1024 * 1024;
+    if length == 0 {
+        return Ok(String::new());
+    }
+    if length > MAX_RANGE_BYTES {
+        return Err("Занадта вялікі дыяпазон для чытання з korpus.parquet".to_string());
+    }
+
+    let path = resolve_korpus_parquet_path(&app)
+        .ok_or_else(|| "Афлайн-файл resources/korpus.parquet не знойдзены".to_string())?;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        use std::io::{Read, Seek, SeekFrom};
+
+        let mut file = fs::File::open(&path)
+            .map_err(|e| format!("Не ўдалося адкрыць korpus.parquet: {}", e))?;
+        let file_len = file
+            .metadata()
+            .map_err(|e| format!("Не ўдалося прачытаць памер korpus.parquet: {}", e))?
+            .len();
+
+        if offset >= file_len {
+            return Ok(String::new());
+        }
+
+        let to_read = std::cmp::min(length, file_len - offset) as usize;
+        file.seek(SeekFrom::Start(offset))
+            .map_err(|e| format!("Памылка пазіцыянавання ў korpus.parquet: {}", e))?;
+
+        let mut buffer = vec![0u8; to_read];
+        file.read_exact(&mut buffer)
+            .map_err(|e| format!("Памылка чытання з korpus.parquet: {}", e))?;
+
+        Ok(STANDARD.encode(&buffer))
+    })
+    .await
+    .map_err(|e| format!("Памылка фонавага патоку чытання корпуса: {}", e))?
+}
+
 

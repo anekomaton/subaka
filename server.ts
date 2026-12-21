@@ -41,6 +41,10 @@ import {
   searchOfflineVerbum,
   suggestOfflineVerbum
 } from "./server/verbumDbHelper";
+import {
+  getKorpusServerStatus,
+  runKorpusServerSearch
+} from "./server/korpusHelper";
 import { normalizeBelarusianNumbersInText } from "./src/utils/belarusianNumberToWords";
 import {
   belarusianToUkrainianTTS,
@@ -3192,6 +3196,73 @@ app.get("/api/verbum/suggest", async (req, res) => {
   } catch (err: any) {
     console.warn("[Verbum Proxy] Error fetching suggests:", err);
     res.json([]);
+  }
+});
+
+// Belarusian National Corpus (alex73/bnkorpus) status endpoint
+app.get("/api/korpus/status", (_req, res) => {
+  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  res.json(getKorpusServerStatus());
+});
+
+// Belarusian National Corpus SSE streaming search endpoint
+app.get("/api/korpus/search", async (req, res) => {
+  const q = String(req.query.q || "").trim();
+  const allForms = String(req.query.allForms ?? "1") !== "0";
+  const includeSites = String(req.query.sites ?? "0") === "1";
+  const cursor = Math.max(0, Number.parseInt(String(req.query.cursor || "0"), 10) || 0);
+  const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit || "20"), 10) || 20, 1), 50);
+
+  if (!q) {
+    return res.status(400).json({ error: "Не пазначана слова для пошуку" });
+  }
+
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  if (typeof res.flushHeaders === "function") {
+    res.flushHeaders();
+  }
+
+  const abortController = new AbortController();
+  let closed = false;
+
+  const sendEvent = (payload: unknown) => {
+    if (closed || res.writableEnded) return;
+    try {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    } catch {
+      closed = true;
+      abortController.abort();
+    }
+  };
+
+  req.on("close", () => {
+    closed = true;
+    abortController.abort();
+  });
+
+  try {
+    await runKorpusServerSearch({
+      query: q,
+      allForms,
+      includeSites,
+      startCursor: cursor,
+      maxResults: limit,
+      signal: abortController.signal,
+      onEvent: sendEvent,
+    });
+  } catch (err: any) {
+    console.error("[Korpus API] Search error:", err);
+    sendEvent({
+      type: "error",
+      message: err?.message || "Памылка пры пошуку ў корпусе",
+    });
+  } finally {
+    if (!closed && !res.writableEnded) {
+      res.end();
+    }
   }
 });
 

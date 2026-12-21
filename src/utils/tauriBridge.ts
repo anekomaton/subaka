@@ -1148,6 +1148,52 @@ export async function runWhisperTranscribeDesktop(
   }
 }
 
+export interface KorpusOfflineStatus {
+  available: boolean;
+  byte_length: number;
+  size_mb: number;
+  path?: string | null;
+}
+
+/**
+ * Checks if resources/korpus.parquet is available locally in Tauri desktop mode
+ */
+export async function getKorpusOfflineStatus(): Promise<KorpusOfflineStatus> {
+  if (isTauriDesktop()) {
+    try {
+      return await invoke<KorpusOfflineStatus>('get_korpus_offline_status');
+    } catch (err) {
+      console.warn('[TauriBridge] get_korpus_offline_status failed:', err);
+    }
+  }
+  return { available: false, byte_length: 0, size_mb: 0, path: null };
+}
+
+/**
+ * Reads a byte range [start, end) from the allowlisted offline resources/korpus.parquet file
+ */
+export async function readKorpusRangeNative(start: number, end: number): Promise<ArrayBuffer> {
+  if (!isTauriDesktop()) {
+    throw new Error('Offline korpus range reading is only available in desktop mode');
+  }
+  const safeStart = Math.max(0, Math.floor(start));
+  const length = Math.max(0, Math.floor(end) - safeStart);
+  if (length === 0) return new ArrayBuffer(0);
+
+  const b64 = await invoke<string>('read_korpus_range_native', {
+    offset: safeStart,
+    length,
+  });
+  if (!b64) return new ArrayBuffer(0);
+
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
 
 
 
