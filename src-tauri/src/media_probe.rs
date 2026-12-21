@@ -840,34 +840,45 @@ impl MediaProbeService {
         let meta_lang_val = "language=bel";
         let meta_title_flag = format!("-metadata:s:s:{}", existing_sub_count);
         let meta_title_val = format!("title={}", track_title);
-        let disposition_flag = format!("-disposition:s:{}", existing_sub_count);
+        let new_disposition_flag = format!("-disposition:s:{}", existing_sub_count);
 
-        let args = vec![
-            "-y",
-            "-i",
-            input_path,
-            "-i",
-            &temp_srt_path,
-            "-map",
-            "0:v",
-            "-map",
-            "0:a?",
-            "-map",
-            "0:s?",
-            "-map",
-            "1:0",
-            "-c",
-            "copy",
-            &sub_codec_flag,
-            sub_codec,
-            &meta_lang_flag,
-            meta_lang_val,
-            &meta_title_flag,
-            &meta_title_val,
-            &disposition_flag,
-            "0",
-            &temp_out_path,
+        let mut args_owned: Vec<String> = vec![
+            "-y".into(),
+            "-i".into(),
+            input_path.into(),
+            "-i".into(),
+            temp_srt_path.clone(),
+            "-map".into(),
+            "0:v".into(),
+            "-map".into(),
+            "0:a?".into(),
+            "-map".into(),
+            "0:s?".into(),
+            "-map".into(),
+            "1:0".into(),
+            "-c".into(),
+            "copy".into(),
+            sub_codec_flag,
+            sub_codec.into(),
+            meta_lang_flag,
+            meta_lang_val.into(),
+            meta_title_flag,
+            meta_title_val,
         ];
+
+        // Remove the default flag from all previously existing subtitle tracks
+        // while preserving any other flags (e.g. forced)
+        for i in 0..existing_sub_count {
+            args_owned.push(format!("-disposition:s:{}", i));
+            args_owned.push("-default".into());
+        }
+
+        // Mark the newly embedded Belarusian subtitle track as default
+        args_owned.push(new_disposition_flag);
+        args_owned.push("default".into());
+        args_owned.push(temp_out_path.clone());
+
+        let args: Vec<&str> = args_owned.iter().map(|s| s.as_str()).collect();
 
         let run_result = if let Ok(sidecar) = app.shell().sidecar("ffmpeg") {
             let res = tauri::async_runtime::block_on(sidecar.args(&args).output());
@@ -914,7 +925,7 @@ impl MediaProbeService {
         })?;
 
         log::info!(
-            "[MediaProbe] Embedded Belarusian soft-sub track '{}' (s:{}, lang=bel) into {}",
+            "[MediaProbe] Embedded Belarusian soft-sub track '{}' (s:{}, lang=bel, default=true) into {}",
             track_title,
             existing_sub_count,
             sanitize_path_str(&final_output_path)
