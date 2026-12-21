@@ -8,13 +8,43 @@ export function isCyrillic(text: string): boolean {
 }
 
 /**
+ * Strips angle-bracket tags (e.g., <i>, <b>, <font color="...">) in linear O(n) time
+ * without regular expressions, preventing backtracking and incomplete tag sanitization.
+ */
+function stripHtmlTags(input: string): string {
+  if (!input) return '';
+  let result = '';
+  let i = 0;
+
+  while (i < input.length) {
+    const open = input.indexOf('<', i);
+    if (open === -1) {
+      result += input.slice(i);
+      break;
+    }
+
+    result += input.slice(i, open);
+
+    const close = input.indexOf('>', open + 1);
+    if (close === -1) {
+      result += input.slice(open + 1).replaceAll('<', '');
+      break;
+    }
+
+    i = close + 1;
+  }
+
+  return result;
+}
+
+/**
  * Вызначае, ці тэкст прызначаны для англійскай фанетычнай транскрыпцыі.
  * Англійская транскрыпцыя ўжываецца толькі калі ў тэксце ёсць лацінскія літары і няма кірыліцы.
  * Лічбы і нявызначаны тэкст без літар па змаўчанні апрацоўваюцца па-беларуску.
  */
 export function isEnglishPhoneticText(text: string): boolean {
   if (!text) return false;
-  const plain = text.replace(/<[^>]+>/g, '');
+  const plain = stripHtmlTags(text);
   return !isCyrillic(plain) && /[a-z]/i.test(plain);
 }
 

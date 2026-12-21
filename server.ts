@@ -766,6 +766,36 @@ app.post("/api/belg2p", async (req, res) => {
   }
 });
 
+/**
+ * Strips angle-bracket tags (e.g., <i>, <b>, <font color="...">) in linear O(n) time
+ * without regular expressions, preventing backtracking and incomplete tag sanitization.
+ */
+function stripHtmlTags(input: string): string {
+  if (!input) return "";
+  let result = "";
+  let i = 0;
+
+  while (i < input.length) {
+    const open = input.indexOf("<", i);
+    if (open === -1) {
+      result += input.slice(i);
+      break;
+    }
+
+    result += input.slice(i, open);
+
+    const close = input.indexOf(">", open + 1);
+    if (close === -1) {
+      result += input.slice(open + 1).replaceAll("<", "");
+      break;
+    }
+
+    i = close + 1;
+  }
+
+  return result;
+}
+
 // Phonetics conversion endpoint (BelG2P School transcription for Belarusian with GrammarDB stress, Google Translate IPA for English)
 app.post("/api/phonetics", async (req, res) => {
   try {
@@ -789,7 +819,7 @@ app.post("/api/phonetics", async (req, res) => {
         cleanedResults.push({ id: e.id, phonetic: "" });
         continue;
       }
-      const plainText = text.replace(/<[^>]+>/g, "");
+      const plainText = stripHtmlTags(text);
       const isEnglish = !/[а-яёіўґ]/i.test(plainText) && /[a-z]/i.test(plainText);
       if (!isEnglish) {
         const normalizedText = normalizeBelarusianNumbersInText(text);
@@ -931,7 +961,7 @@ function prepareTextForSpeech(rawText: string, isPhonetic = false): string {
   if (!rawText) return "";
 
   // 1. Strip HTML tags (e.g. <font color="...">, <b>, <i>, <br>)
-  let text = rawText.replace(/<[^>]*>/g, "").trim();
+  let text = stripHtmlTags(rawText).trim();
 
   // If text is phonetic or contains school transcription markers / IPA
   if (isPhonetic || /\[.*\]/.test(text) || text.includes("͡") || text.includes("':") || /([а-яёіўґ]):/.test(text) || /[\u035F\u0331\u0332\u032Aːˑˈ]/.test(text)) {
@@ -1121,7 +1151,7 @@ async function generateSpeechWithEdgeTTS(prompt: string, edgeVoiceName: string):
  */
 async function synthesizeAlesVoice(rawText: string): Promise<Buffer> {
   const normalizedText = normalizeBelarusianNumbersInText(rawText);
-  const cleanText = normalizedText.replace(/<[^>]*>/g, "").replace(/\{[^}]*\}/g, "").trim();
+  const cleanText = stripHtmlTags(normalizedText).replace(/\{[^}]*\}/g, "").trim();
   if (!cleanText) {
     throw new Error("Пусты тэкст для сінтэзу");
   }
@@ -1241,7 +1271,7 @@ app.post("/api/synthesize", async (req, res) => {
     // Supported Gemini TTS voices; any unknown/obsolete voices safely fallback to Ales
     const VALID_GEMINI_VOICES = ["Zephyr", "Kore", "Puck", "Charon", "Fenrir"];
     const requestedVoice = typeof voiceName === "string" ? voiceName.trim() : "Ales";
-    const rawText = String(text || "").replace(/<[^>]*>/g, "").trim();
+    const rawText = stripHtmlTags(String(text || "")).trim();
 
     // 1. TTS Алесь (Corpus.by / SSRLab API - https://corpus.by/TextToSpeechBelarusianPy/)
     if (requestedVoice === "Ales") {
