@@ -127,7 +127,7 @@ export const KorpusControlsBar: React.FC<KorpusControlsBarProps> = ({
           className={`text-[10px] hidden sm:inline ${isDark ? 'text-slate-500' : 'text-slate-500'}`}
           title="У датасеце alex73/bnkorpus адсутнічаюць палі «аўтар» і «назва твора» — паказваюцца гады і жанр."
         >
-          Без аўтара/назвы - гады і жанр. Калі словы праз + то шукаюцца паасобку, але ў адным сказе.
+          Без аўтара/назвы - гады і жанр. Калі ўвесці словы праз + то шукаюцца паасобку, але ў адным сказе.
         </span>
       </div>
 

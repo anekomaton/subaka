@@ -196,8 +196,25 @@ export const FormatHelpModal: React.FC<FormatHelpModalProps> = ({
                     <div>
                       <span className="text-sky-950 dark:text-sky-300 font-bold">Папка resources (слоўнікі, грамбаза, мадэлі.):</span>{' '}
                       <span className="text-slate-950 dark:text-slate-100 font-bold select-all bg-slate-100 dark:bg-slate-900/90 px-1 py-0.5 rounded border border-slate-300 dark:border-slate-800 inline-block">{desktopStorage?.resources_dir || '<Папка_Праграмы>\\resources\\'}</span>
-                      <span className="text-slate-700 dark:text-slate-300 text-[10.5px] block font-sans mt-0.5 font-medium">
-                        Загружаюцца пры ўсталёўцы праграмы.
+                      <span className="text-slate-700 dark:text-slate-300 text-[10.5px] block font-sans mt-0.5 font-medium break-normal">
+                        Загружаюцца пры ўсталёўцы праграмы.{' '}
+                        <span className="block mt-1">
+                          для працы з Корпусам афлайн можна спампаваць файл &quot;korpus.parquet&quot; па спасылцы{' '}
+                          <a
+                            href="https://huggingface.co/datasets/alex73/bnkorpus/resolve/main/korpus.parquet?download=true"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              openExternalUrl('https://huggingface.co/datasets/alex73/bnkorpus/resolve/main/korpus.parquet?download=true');
+                            }}
+                            className="inline-flex items-center gap-1 font-bold text-purple-600 dark:text-purple-300 underline hover:text-purple-500 transition-colors cursor-pointer break-all"
+                          >
+                            <span>https://huggingface.co/datasets/alex73/bnkorpus/resolve/main/korpus.parquet?download=true</span>
+                            <ExternalLink className="w-3 h-3 inline shrink-0" />
+                          </a>{' '}
+                          і размясціць файл у папку resources (дзе слоўнікі, грамбаза, мадэлі.) Пасля размяшчэння перазапусціць праграму.
+                        </span>
                       </span>
                     </div>
                     <div>
