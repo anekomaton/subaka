@@ -57,27 +57,41 @@ export interface RunKorpusClientOptions {
 async function runDesktopKorpusSearch(options: RunKorpusClientOptions): Promise<void> {
   const { query, allForms, includeSites, startCursor = 0, maxResults = 20, signal, onEvent } = options;
 
-  let rawForms: string[] = [];
-  if (allForms) {
-    try {
-      const dbRes = await lookupGrammarWord(query);
-      if (dbRes?.lemma) rawForms.push(dbRes.lemma);
-      if (Array.isArray(dbRes?.forms)) {
-        for (const f of dbRes.forms) {
-          if (f?.word) rawForms.push(f.word);
+  const { flattenFormGroups, parseKorpusQueryTerms, prepareWordforms } = await import('./korpusEngine');
+  const terms = parseKorpusQueryTerms(query);
+  const formGroups: string[][] = [];
+
+  for (const term of terms) {
+    let rawForms: string[] = [];
+    if (allForms && !term.includes(' ')) {
+      try {
+        const dbRes = await lookupGrammarWord(term);
+        if (dbRes?.lemma) rawForms.push(dbRes.lemma);
+        if (Array.isArray(dbRes?.forms)) {
+          for (const f of dbRes.forms) {
+            if (f?.word) rawForms.push(f.word);
+          }
         }
+      } catch (err) {
+        console.warn('[KorpusClient] Native GrammarDB lookup failed, falling back to exact form:', err);
       }
-    } catch (err) {
-      console.warn('[KorpusClient] Native GrammarDB lookup failed, falling back to exact form:', err);
     }
+    const prepared = prepareWordforms(term, rawForms, allForms && !term.includes(' '));
+    if (prepared.length > 0) {
+      formGroups.push(prepared);
+    }
+    if (signal.aborted) return;
   }
+
+  const forms = formGroups.length > 1 ? flattenFormGroups(formGroups) : (formGroups[0] || []);
 
   if (signal.aborted) return;
 
   const cache = await getDesktopKorpusCache();
   await cache.search({
     query,
-    forms: rawForms,
+    forms,
+    formGroups,
     allForms,
     includeSites,
     startCursor,

@@ -84,12 +84,55 @@ function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const MAX_QUERY_TERMS = 6;
+
+/**
+ * Splits a corpus query on "+" into normalized unique terms/phrases.
+ * Queries without "+" return a single term (exact existing behavior).
+ */
+export function parseKorpusQueryTerms(query: string): string[] {
+  if (!query) return [];
+  const rawParts = query.split('+');
+  const seen = new Set<string>();
+  const terms: string[] = [];
+
+  for (const part of rawParts) {
+    const cleaned = part.replace(/\s+/g, ' ').trim();
+    if (!cleaned) continue;
+    const key = normalizeApostrophes(cleaned.replace(/\u0301/g, '')).toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    terms.push(cleaned);
+    if (terms.length >= MAX_QUERY_TERMS) break;
+  }
+
+  return terms;
+}
+
+/**
+ * Flattens grouped wordforms into a deduplicated array sorted longest-first for highlighting.
+ */
+export function flattenFormGroups(groups: string[][]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const group of groups) {
+    for (const f of group) {
+      const clean = normalizeApostrophes(String(f || '').replace(/\u0301/g, '').replace(/\s+/g, ' ').trim()).toLowerCase();
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  out.sort((a, b) => b.length - a.length);
+  return out;
+}
+
 /**
  * Normalizes and deduplicates wordforms for Belarusian Cyrillic matching.
  * Always includes the original query form.
  */
 export function prepareWordforms(query: string, rawForms: string[], allForms: boolean): string[] {
-  const cleanQuery = normalizeApostrophes(query.replace(/\u0301/g, '').trim()).toLowerCase();
+  const cleanQuery = normalizeApostrophes(query.replace(/\u0301/g, '').replace(/\s+/g, ' ').trim()).toLowerCase();
   if (!cleanQuery) return [];
 
   if (!allForms) {
@@ -100,7 +143,7 @@ export function prepareWordforms(query: string, rawForms: string[], allForms: bo
   const forms: string[] = [];
 
   const pushForm = (f: string) => {
-    const clean = normalizeApostrophes(String(f || '').replace(/\u0301/g, '').trim()).toLowerCase();
+    const clean = normalizeApostrophes(String(f || '').replace(/\u0301/g, '').replace(/\s+/g, ' ').trim()).toLowerCase();
     if (!clean || clean.length < 1 || seen.has(clean)) return;
     seen.add(clean);
     forms.push(clean);
@@ -256,20 +299,22 @@ function splitIntoSentences(text: string): string[] {
 /**
  * Trims overly long sentences/blocks around the matched wordform while keeping clean word edges.
  */
-function trimAroundMatch(sentence: string, matchIndex: number, matchLen: number): string {
+function trimAroundSpan(sentence: string, spanStart: number, spanEnd: number): string {
+  const spanLen = Math.max(1, spanEnd - spanStart);
   if (sentence.length <= SENTENCE_WINDOW_CHARS + 60) return sentence;
 
-  const half = Math.floor((SENTENCE_WINDOW_CHARS - matchLen) / 2);
-  let sliceStart = Math.max(0, matchIndex - half);
-  let sliceEnd = Math.min(sentence.length, matchIndex + matchLen + half);
+  const targetWindow = Math.max(SENTENCE_WINDOW_CHARS, spanLen + 80);
+  const half = Math.floor((targetWindow - spanLen) / 2);
+  let sliceStart = Math.max(0, spanStart - half);
+  let sliceEnd = Math.min(sentence.length, spanEnd + half);
 
   if (sliceStart > 0) {
     const spaceIdx = sentence.indexOf(' ', sliceStart);
-    if (spaceIdx !== -1 && spaceIdx < matchIndex) sliceStart = spaceIdx + 1;
+    if (spaceIdx !== -1 && spaceIdx < spanStart) sliceStart = spaceIdx + 1;
   }
   if (sliceEnd < sentence.length) {
     const spaceIdx = sentence.lastIndexOf(' ', sliceEnd);
-    if (spaceIdx !== -1 && spaceIdx > matchIndex + matchLen) sliceEnd = spaceIdx;
+    if (spaceIdx !== -1 && spaceIdx > spanEnd) sliceEnd = spaceIdx;
   }
 
   const prefix = sliceStart > 0 ? '…' : '';
@@ -277,38 +322,62 @@ function trimAroundMatch(sentence: string, matchIndex: number, matchLen: number)
   return `${prefix}${sentence.slice(sliceStart, sliceEnd).trim()}${suffix}`;
 }
 
+function matchAllInText(
+  text: string,
+  regexes: RegExp[]
+): { spanStart: number; spanEnd: number; matchedForm: string } | null {
+  let spanStart = Infinity;
+  let spanEnd = -1;
+  let firstMatchedForm = '';
+
+  for (let i = 0; i < regexes.length; i++) {
+    const m = regexes[i].exec(text);
+    if (!m) return null;
+    const matchedForm = m[2];
+    const start = m.index + (m[1]?.length || 0);
+    const end = start + matchedForm.length;
+    if (i === 0) firstMatchedForm = matchedForm;
+    if (start < spanStart) spanStart = start;
+    if (end > spanEnd) spanEnd = end;
+  }
+
+  return { spanStart, spanEnd, matchedForm: firstMatchedForm };
+}
+
 function extractMatchingSentence(
   rawParagraph: string,
-  regex: RegExp
+  regexes: RegExp[]
 ): { sentence: string; matchedForm: string } | null {
   const cleaned = cleanCorpusText(rawParagraph);
   if (cleaned.length < 3) return null;
 
-  // Quick reject before sentence splitting
-  if (!regex.test(cleaned)) return null;
+  // Quick reject before sentence splitting: every group must appear somewhere in the paragraph
+  for (const re of regexes) {
+    if (!re.test(cleaned)) return null;
+  }
 
   const sentences = splitIntoSentences(cleaned);
   for (const s of sentences) {
-    const m = regex.exec(s);
-    if (m) {
-      const matchedForm = m[2];
-      const matchStart = m.index + (m[1]?.length || 0);
+    const hit = matchAllInText(s, regexes);
+    if (hit) {
       return {
-        sentence: trimAroundMatch(s, matchStart, matchedForm.length),
-        matchedForm,
+        sentence: trimAroundSpan(s, hit.spanStart, hit.spanEnd),
+        matchedForm: hit.matchedForm,
       };
     }
   }
 
-  const fallback = regex.exec(cleaned);
-  if (fallback) {
-    const matchedForm = fallback[2];
-    const matchStart = fallback.index + (fallback[1]?.length || 0);
-    return {
-      sentence: trimAroundMatch(cleaned, matchStart, matchedForm.length),
-      matchedForm,
-    };
+  // Only allow whole-paragraph fallback for single-term queries; multi-term "+" queries require one sentence
+  if (regexes.length === 1) {
+    const fallback = matchAllInText(cleaned, regexes);
+    if (fallback) {
+      return {
+        sentence: trimAroundSpan(cleaned, fallback.spanStart, fallback.spanEnd),
+        matchedForm: fallback.matchedForm,
+      };
+    }
   }
+
   return null;
 }
 
@@ -772,6 +841,7 @@ export class KorpusIndexCache {
     const {
       query,
       forms: rawForms,
+      formGroups: rawFormGroups,
       allForms,
       includeSites = false,
       maxResults = DEFAULT_MAX_RESULTS,
@@ -780,9 +850,20 @@ export class KorpusIndexCache {
       onEvent,
     } = options;
 
-    const forms = prepareWordforms(query, rawForms, allForms);
-    const regex = buildWordformRegex(forms);
-    if (!regex || forms.length === 0) {
+    const formGroups =
+      rawFormGroups && rawFormGroups.length > 0
+        ? rawFormGroups.filter((g) => g.length > 0)
+        : (() => {
+            const single = prepareWordforms(query, rawForms, allForms);
+            return single.length > 0 ? [single] : [];
+          })();
+
+    const regexes = formGroups
+      .map((g) => buildWordformRegex(g))
+      .filter((r): r is RegExp => Boolean(r));
+    const forms = formGroups.length > 1 ? flattenFormGroups(formGroups) : (formGroups[0] || []);
+
+    if (regexes.length === 0 || forms.length === 0) {
       onEvent({
         type: 'done',
         totalFound: 0,
@@ -814,6 +895,7 @@ export class KorpusIndexCache {
       type: 'meta',
       query: query.trim(),
       forms,
+      formGroups,
       allForms,
       includeSites,
       totalPages,
@@ -922,7 +1004,7 @@ export class KorpusIndexCache {
               if (!includeSites && subs && isSiteSubcorpus(subs[absRow])) continue;
               const raw = data[i];
               if (typeof raw !== 'string' || raw.length < 3) continue;
-              const hit = extractMatchingSentence(raw, regex);
+              const hit = extractMatchingSentence(raw, regexes);
               if (!hit) continue;
               const normKey = hit.sentence.toLowerCase();
               if (seenSentences.has(normKey)) continue;

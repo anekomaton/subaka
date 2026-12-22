@@ -3095,12 +3095,13 @@ app.get("/api/verbum/search", async (req, res) => {
   try {
     const q = (req.query.q as string || "").trim();
     const dictId = req.query.dict as string || "";
-    if (!q) {
-      return res.json({ Articles: [], Q: "" });
+    if (!q || !/[\p{L}\p{N}]/u.test(q) || q.includes("+")) {
+      return res.json({ Articles: [], Q: q, fromOfflineFallback: false });
     }
 
     let liveArticles: any[] = [];
     let liveSuccess = false;
+    let rejectedByVerbum = false;
 
     // 1. Primary: Try online Verbum.by (with generous 6.0s timeout)
     try {
@@ -3123,11 +3124,23 @@ app.get("/api/verbum/search", async (req, res) => {
           liveArticles = data.Articles;
           liveSuccess = true;
         }
+      } else if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+        // Verbum.by is reachable, it just rejected an invalid/unsupported query syntax
+        console.warn(`[Verbum Proxy] verbum.by rejected query "${q}" with HTTP ${response.status}`);
+        rejectedByVerbum = true;
       } else {
         console.warn(`[Verbum Proxy] verbum.by returned HTTP status ${response.status}`);
       }
     } catch (fetchErr) {
       console.warn("[Verbum Proxy] Online verbum.by unreachable/failed, switching to offline fallback:", (fetchErr as any)?.message);
+    }
+
+    if (rejectedByVerbum) {
+      return res.json({
+        Articles: [],
+        Q: q,
+        fromOfflineFallback: false
+      });
     }
 
     // If online verbum.by succeeded, ALWAYS return live results (never fall back to offline)
@@ -3165,7 +3178,7 @@ app.get("/api/verbum/search", async (req, res) => {
 app.get("/api/verbum/suggest", async (req, res) => {
   try {
     const q = (req.query.q as string || "").trim();
-    if (!q) {
+    if (!q || !/[\p{L}\p{N}]/u.test(q) || q.includes("+")) {
       return res.json([]);
     }
 

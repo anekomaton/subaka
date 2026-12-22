@@ -1,18 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { RefreshCw, Square, ChevronDown, ChevronUp, Database, Calendar, Tag, HardDrive } from 'lucide-react';
+import { RefreshCw, Square, ChevronDown, ChevronUp, Database, Calendar, Tag } from 'lucide-react';
 import type { KorpusDoneEvent, KorpusProgress, KorpusResult, KorpusSourceType } from '../types/korpus';
 
 export interface KorpusControlsBarProps {
   isDark: boolean;
-  searchedWord: string;
   itemsCount: number;
   allForms: boolean;
-  onToggleAllForms: (val: boolean) => void;
-  includeSites: boolean;
-  onToggleIncludeSites: (val: boolean) => void;
   isSearching: boolean;
   onStop: () => void;
   forms: string[];
+  formGroups?: string[][];
   progress: KorpusProgress | null;
   source: KorpusSourceType | null;
   cached?: boolean;
@@ -32,10 +29,6 @@ interface KorpusResultsViewProps {
 
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function formatMb(bytes: number): string {
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function renderHighlightedSentence(
@@ -82,15 +75,12 @@ function renderHighlightedSentence(
 
 export const KorpusControlsBar: React.FC<KorpusControlsBarProps> = ({
   isDark,
-  searchedWord,
   itemsCount,
   allForms,
-  onToggleAllForms,
-  includeSites,
-  onToggleIncludeSites,
   isSearching,
   onStop,
   forms,
+  formGroups,
   progress,
   source,
   cached,
@@ -109,95 +99,91 @@ export const KorpusControlsBar: React.FC<KorpusControlsBarProps> = ({
         isDark ? 'border-slate-800/80' : 'border-slate-200/80'
       }`}
     >
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2 flex-wrap">
-          <label
-            className={`px-2 py-0.5 text-xs font-semibold rounded-lg border flex items-center gap-1.5 cursor-pointer select-none transition-colors ${
-              allForms
-                ? isDark
-                  ? 'bg-teal-950/60 border-teal-500/50 text-teal-200'
-                  : 'bg-teal-50 border-teal-300 text-teal-800'
-                : isDark
-                  ? 'bg-slate-900 border-slate-700 text-slate-400'
-                  : 'bg-white border-slate-200 text-slate-600'
-            }`}
-          >
-            <input
-              type="checkbox"
-              checked={allForms}
-              onChange={(e) => onToggleAllForms(e.target.checked)}
-              className="w-3.5 h-3.5 rounded accent-teal-600 cursor-pointer"
-            />
-            <span>Усе словаформы</span>
-          </label>
-
-          <label
-            className={`px-2 py-0.5 text-xs font-semibold rounded-lg border flex items-center gap-1.5 cursor-pointer select-none transition-colors ${
-              includeSites
-                ? isDark
-                  ? 'bg-sky-950/60 border-sky-500/50 text-sky-200'
-                  : 'bg-sky-50 border-sky-300 text-sky-800'
-                : isDark
-                  ? 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
-                  : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
-            }`}
-            title="Уключаць у пошук падкорпусы сайтаў (sajty.zviazda.by, sajty.tvr.by, sajty.blr.belta.by, sajty.president.gov.by)"
-          >
-            <input
-              type="checkbox"
-              checked={includeSites}
-              onChange={(e) => onToggleIncludeSites(e.target.checked)}
-              className="w-3.5 h-3.5 rounded accent-sky-600 cursor-pointer"
-            />
-            <span>укл. сайты</span>
-          </label>
-
-          {source === 'offline' && (
-            <span
-              className={`inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded border ${
-                isDark
-                  ? 'bg-emerald-950/50 border-emerald-700/50 text-emerald-300'
-                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-              }`}
-              title="Лакальны файл resources/korpus.parquet"
-            >
-              <HardDrive className="w-3 h-3" />
-              афлайн
-            </span>
-          )}
-
-          {cached && (
-            <span
-              className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
-                isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-200/70 text-slate-600'
-              }`}
-            >
-              з кэшу
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2.5 flex-wrap">
+      <div className="flex items-center gap-2 flex-wrap">
+        {cached && (
           <span
-            className={`text-[10px] hidden sm:inline ${isDark ? 'text-slate-500' : 'text-slate-500'}`}
-            title="У датасеце alex73/bnkorpus адсутнічаюць палі «аўтар» і «назва твора» — паказваюцца гады і жанр."
+            className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+              isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-200/70 text-slate-600'
+            }`}
           >
-            Без аўтара/назвы — гады і жанр
+            з кэшу
           </span>
-          {searchedWord && (
-            <span
-              className={`text-[11px] font-medium shrink-0 ${
-                isDark ? 'text-slate-400' : 'text-slate-500'
-              }`}
-            >
-              Знойдзена сказаў: <strong className={isDark ? 'text-slate-200' : 'text-slate-800'}>{itemsCount}</strong>
-            </span>
-          )}
-        </div>
+        )}
+
+        {source === 'offline' && (
+          <span
+            className={`text-[10px] font-medium px-2 py-0.5 rounded border ${
+              isDark
+                ? 'bg-slate-800/80 border-slate-700 text-slate-400'
+                : 'bg-slate-100 border-slate-300 text-slate-600'
+            }`}
+            title="Лакальны файл resources/korpus.parquet"
+          >
+            афлайн
+          </span>
+        )}
+
+        <span
+          className={`text-[10px] hidden sm:inline ${isDark ? 'text-slate-500' : 'text-slate-500'}`}
+          title="У датасеце alex73/bnkorpus адсутнічаюць палі «аўтар» і «назва твора» — паказваюцца гады і жанр."
+        >
+          Без аўтара/назвы - гады і жанр. Калі словы праз + то шукаюцца паасобку, але ў адным сказе.
+        </span>
       </div>
 
       {/* Wordforms list */}
-      {forms.length > 0 && (
+      {formGroups && formGroups.length > 1 ? (
+        <div className="flex flex-col gap-1 text-[11px]">
+          {formGroups.map((group, gIdx) => {
+            const groupVisible = showAllFormsList ? group : group.slice(0, 6);
+            return (
+              <div key={`${gIdx}-${group[0] || ''}`} className="flex items-start gap-1.5 flex-wrap">
+                <span className={isDark ? 'text-slate-400 shrink-0' : 'text-slate-500 shrink-0'}>
+                  {group.length > 1 ? `Формы (${group.length}):` : 'Дакладная фраза/форма:'}
+                </span>
+                <div className="flex items-center gap-1 flex-wrap flex-1 min-w-0">
+                  {groupVisible.map((f) => (
+                    <span
+                      key={f}
+                      className={`px-1.5 py-0.2 rounded border text-[11px] font-mono ${
+                        isDark
+                          ? 'bg-slate-900 border-slate-800 text-slate-300'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {f}
+                    </span>
+                  ))}
+                  {!showAllFormsList && group.length > 6 && (
+                    <span className={isDark ? 'text-slate-500' : 'text-slate-400'}>
+                      +{group.length - 6}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {formGroups.some((g) => g.length > 6) && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowAllFormsList((v) => !v)}
+                className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-teal-500 hover:underline cursor-pointer"
+              >
+                {showAllFormsList ? (
+                  <>
+                    Згарнуць <ChevronUp className="w-3 h-3" />
+                  </>
+                ) : (
+                  <>
+                    Паказаць усе формы <ChevronDown className="w-3 h-3" />
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : forms.length > 0 ? (
         <div className="flex items-start gap-1.5 flex-wrap text-[11px]">
           <span className={isDark ? 'text-slate-400 shrink-0' : 'text-slate-500 shrink-0'}>
             {allForms ? `Формы (${forms.length}):` : 'Дакладная форма:'}
@@ -234,7 +220,7 @@ export const KorpusControlsBar: React.FC<KorpusControlsBarProps> = ({
             )}
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Live Progress */}
       {isSearching && (
@@ -244,8 +230,8 @@ export const KorpusControlsBar: React.FC<KorpusControlsBarProps> = ({
               <RefreshCw className="w-3.5 h-3.5 animate-spin text-teal-500 shrink-0" />
               <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>
                 {progress
-                  ? `Прагледжана ${progress.pagesScanned}/${progress.totalPages} блокаў (${formatMb(progress.bytesScanned)}) • знойдзена ${itemsCount}`
-                  : 'Падключэнне да alex73/bnkorpus...'}
+                  ? `Прагледжана ${progress.pagesScanned}/${progress.totalPages} блокаў • знойдзена ${itemsCount}`
+                  : 'Падключэнне да набору даных...'}
               </span>
             </div>
             <button
@@ -346,7 +332,7 @@ export const KorpusResultsView: React.FC<KorpusResultsViewProps> = ({
                 : `Слова «${searchedWord}» не знойдзена`}
           </p>
           <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-            Прагледжана {done.pagesScanned} з {done.totalPages} блокаў ({formatMb(done.bytesScanned)}).
+            Прагледжана {done.pagesScanned} з {done.totalPages} блокаў.
           </p>
           {done.hasMore && (
             <button
@@ -434,7 +420,7 @@ export const KorpusResultsView: React.FC<KorpusResultsViewProps> = ({
           <span className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
             Паказана: <strong className={isDark ? 'text-slate-200' : 'text-slate-800'}>{items.length}</strong>
             {' · '}
-            блокаў {done.pagesScanned}/{done.totalPages} ({formatMb(done.bytesScanned)})
+            блокаў {done.pagesScanned}/{done.totalPages}
             {done.stoppedReason === 'timeout' && ' · дасягнуты таймаўт'}
             {done.stoppedReason === 'aborted' && ' · спынена'}
           </span>

@@ -32,6 +32,7 @@ export interface KorpusMetaEvent {
   type: 'meta';
   query: string;
   forms: string[];
+  formGroups?: string[][];
   allForms: boolean;
   includeSites: boolean;
   totalPages: number;
@@ -77,6 +78,7 @@ export type KorpusStreamEvent =
 export interface KorpusSearchOptions {
   query: string;
   forms: string[];
+  formGroups?: string[][];
   allForms: boolean;
   includeSites?: boolean;
   maxResults?: number;

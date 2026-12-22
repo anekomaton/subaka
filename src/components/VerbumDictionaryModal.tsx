@@ -97,6 +97,7 @@ export const VerbumDictionaryModal: React.FC<VerbumDictionaryModalProps> = ({
   const [korpusError, setKorpusError] = useState<string | null>(null);
   const [korpusItems, setKorpusItems] = useState<KorpusResult[]>([]);
   const [korpusForms, setKorpusForms] = useState<string[]>([]);
+  const [korpusFormGroups, setKorpusFormGroups] = useState<string[][]>([]);
   const [korpusProgress, setKorpusProgress] = useState<KorpusProgress | null>(null);
   const [korpusDone, setKorpusDone] = useState<KorpusDoneEvent | null>(null);
   const [korpusSource, setKorpusSource] = useState<KorpusSourceType | null>(null);
@@ -136,6 +137,7 @@ export const VerbumDictionaryModal: React.FC<VerbumDictionaryModalProps> = ({
     if (!isAppend) {
       setKorpusItems([]);
       setKorpusForms([]);
+      setKorpusFormGroups([]);
       setKorpusProgress(null);
       setKorpusDone(null);
       setKorpusCached(false);
@@ -157,6 +159,7 @@ export const VerbumDictionaryModal: React.FC<VerbumDictionaryModalProps> = ({
           if (korpusAbortRef.current !== controller) return;
           if (ev.type === 'meta') {
             setKorpusForms(ev.forms);
+            setKorpusFormGroups(ev.formGroups || []);
             setKorpusSource(ev.source);
             setKorpusCached(Boolean(ev.cached));
           } else if (ev.type === 'match') {
@@ -205,6 +208,7 @@ export const VerbumDictionaryModal: React.FC<VerbumDictionaryModalProps> = ({
       setIsKorpusActive(false);
       setKorpusItems([]);
       setKorpusForms([]);
+      setKorpusFormGroups([]);
       setKorpusProgress(null);
       setKorpusDone(null);
       setKorpusError(null);
@@ -269,10 +273,19 @@ function formatVerbumContent(rawHtml: string): string {
     const term = searchWord.trim();
     if (!term) return;
 
-    setIsLoading(true);
     setError(null);
     setFromOfflineFallback(false);
     setOfflineNotice(null);
+
+    // Gracefully handle corpus-style "+" queries or punctuation-only input in the dictionaries tab
+    if (term.includes('+') || !/[\p{L}\p{N}]/u.test(term)) {
+      setIsLoading(false);
+      setArticles([]);
+      setLastSearchedWord(term);
+      return;
+    }
+
+    setIsLoading(true);
 
     // In Desktop mode: try online verbum.by API first (via native network driver, bypassing CORS)
     if (isTauriDesktop()) {
@@ -443,9 +456,6 @@ function formatVerbumContent(rawHtml: string): string {
                   </span>
                 )}
               </div>
-              <p className={`text-[11px] leading-none mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Пошук па 19 адкрытых слоўніках беларускай мовы (verbum.by)
-              </p>
             </div>
           </div>
 
@@ -616,20 +626,68 @@ function formatVerbumContent(rawHtml: string): string {
                 Знойдзена артыкулаў: <strong className={isDark ? 'text-slate-200' : 'text-slate-800'}>{filteredArticles.length}</strong>
               </span>
             )}
+            {isKorpusActive && (
+              <div className="flex items-center gap-2 flex-wrap">
+                {korpusSearchedWord && (
+                  <span className={`text-[11px] font-medium shrink-0 ${
+                    isDark ? 'text-slate-400' : 'text-slate-500'
+                  }`}>
+                    Знойдз.: <strong className={isDark ? 'text-slate-200' : 'text-slate-800'}>{korpusItems.length}</strong>
+                  </span>
+                )}
+                <label
+                  className={`px-2 py-0.5 text-xs font-semibold rounded-lg border flex items-center gap-1.5 cursor-pointer select-none transition-colors ${
+                    korpusAllForms
+                      ? isDark
+                        ? 'bg-teal-950/60 border-teal-500/50 text-teal-200'
+                        : 'bg-teal-50 border-teal-300 text-teal-800'
+                      : isDark
+                        ? 'bg-slate-900 border-slate-700 text-slate-400'
+                        : 'bg-white border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={korpusAllForms}
+                    onChange={(e) => handleToggleKorpusAllForms(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded accent-teal-600 cursor-pointer"
+                  />
+                  <span>Усе словаформы</span>
+                </label>
+
+                <label
+                  className={`px-2 py-0.5 text-xs font-semibold rounded-lg border flex items-center gap-1.5 cursor-pointer select-none transition-colors ${
+                    korpusIncludeSites
+                      ? isDark
+                        ? 'bg-sky-950/60 border-sky-500/50 text-sky-200'
+                        : 'bg-sky-50 border-sky-300 text-sky-800'
+                      : isDark
+                        ? 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                        : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
+                  }`}
+                  title="Уключаць у пошук падкорпусы сайтаў (sajty.zviazda.by, sajty.tvr.by, sajty.blr.belta.by, sajty.president.gov.by)"
+                >
+                  <input
+                    type="checkbox"
+                    checked={korpusIncludeSites}
+                    onChange={(e) => handleToggleKorpusIncludeSites(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded accent-sky-600 cursor-pointer"
+                  />
+                  <span>укл. сайты</span>
+                </label>
+              </div>
+            )}
           </div>
 
           {isKorpusActive && (
             <KorpusControlsBar
               isDark={isDark}
-              searchedWord={korpusSearchedWord}
               itemsCount={korpusItems.length}
               allForms={korpusAllForms}
-              onToggleAllForms={handleToggleKorpusAllForms}
-              includeSites={korpusIncludeSites}
-              onToggleIncludeSites={handleToggleKorpusIncludeSites}
               isSearching={korpusSearching}
               onStop={stopKorpusSearch}
               forms={korpusForms}
+              formGroups={korpusFormGroups}
               progress={korpusProgress}
               source={korpusSource}
               cached={korpusCached}

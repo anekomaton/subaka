@@ -8,6 +8,8 @@ import {
   KORPUS_PARQUET_URL,
   KorpusIndexCache,
   createHttpRangeSource,
+  flattenFormGroups,
+  parseKorpusQueryTerms,
   prepareWordforms,
 } from '../src/utils/korpusEngine';
 import { getGrammarDbStatus, getExactWordParadigmForms } from './grammarDbHelper';
@@ -23,6 +25,7 @@ const serverKorpusCache = new KorpusIndexCache('online', () =>
 
 interface CachedSearchEntry {
   forms: string[];
+  formGroups: string[][];
   allForms: boolean;
   includeSites: boolean;
   items: KorpusResult[];
@@ -60,7 +63,7 @@ export function getKorpusServerStatus() {
 export function resolveKorpusWordforms(query: string, allForms: boolean): string[] {
   const clean = query.trim();
   if (!clean) return [];
-  if (!allForms) return prepareWordforms(clean, [], false);
+  if (!allForms || clean.includes(' ')) return prepareWordforms(clean, [], false);
 
   try {
     const status = getGrammarDbStatus();
@@ -73,6 +76,21 @@ export function resolveKorpusWordforms(query: string, allForms: boolean): string
   }
 
   return prepareWordforms(clean, [], false);
+}
+
+export function resolveKorpusFormGroups(
+  query: string,
+  allForms: boolean
+): { terms: string[]; formGroups: string[][]; forms: string[] } {
+  const terms = parseKorpusQueryTerms(query);
+  if (terms.length === 0) {
+    return { terms: [], formGroups: [], forms: [] };
+  }
+  const formGroups = terms
+    .map((term) => resolveKorpusWordforms(term, allForms))
+    .filter((g) => g.length > 0);
+  const forms = formGroups.length > 1 ? flattenFormGroups(formGroups) : (formGroups[0] || []);
+  return { terms, formGroups, forms };
 }
 
 export async function runKorpusServerSearch(params: {
@@ -93,14 +111,21 @@ export async function runKorpusServerSearch(params: {
     return;
   }
 
-  const forms = resolveKorpusWordforms(query, params.allForms);
-  const cacheKey = `${query.toLowerCase()}|${params.allForms ? '1' : '0'}|${params.includeSites ? '1' : '0'}|${startCursor}|${maxResults}`;
+  const { terms, formGroups, forms } = resolveKorpusFormGroups(query, params.allForms);
+  if (terms.length === 0 || formGroups.length === 0) {
+    params.onEvent({ type: 'error', message: 'Не пазначана слова для пошуку' });
+    return;
+  }
+
+  const normalizedKeyQuery = terms.map((t) => t.toLowerCase()).join('+');
+  const cacheKey = `${normalizedKeyQuery}|${params.allForms ? '1' : '0'}|${params.includeSites ? '1' : '0'}|${startCursor}|${maxResults}`;
   const cached = searchResultCache.get(cacheKey);
   if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
     params.onEvent({
       type: 'meta',
       query,
       forms: cached.forms,
+      formGroups: cached.formGroups,
       allForms: cached.allForms,
       includeSites: cached.includeSites,
       totalPages: cached.done.totalPages,
@@ -120,6 +145,7 @@ export async function runKorpusServerSearch(params: {
   await serverKorpusCache.search({
     query,
     forms,
+    formGroups,
     allForms: params.allForms,
     includeSites: params.includeSites,
     maxResults,
@@ -145,6 +171,7 @@ export async function runKorpusServerSearch(params: {
   ) {
     setCachedResult(cacheKey, {
       forms,
+      formGroups,
       allForms: params.allForms,
       includeSites: params.includeSites,
       items: collectedItems,
