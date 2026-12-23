@@ -197,9 +197,9 @@ export const FormatHelpModal: React.FC<FormatHelpModalProps> = ({
                       <span className="text-sky-950 dark:text-sky-300 font-bold">Папка resources (слоўнікі, грамбаза, мадэлі.):</span>{' '}
                       <span className="text-slate-950 dark:text-slate-100 font-bold select-all bg-slate-100 dark:bg-slate-900/90 px-1 py-0.5 rounded border border-slate-300 dark:border-slate-800 inline-block">{desktopStorage?.resources_dir || '<Папка_Праграмы>\\resources\\'}</span>
                       <span className="text-slate-700 dark:text-slate-300 text-[10.5px] block font-sans mt-0.5 font-medium break-normal">
-                        Загружаюцца пры ўсталёўцы праграмы.{' '}
+                        Загружаюцца пры ўсталёўцы праграмы. Дадатковая інфармацыя: Калі выкарыстоўваецца VPN Split Tunneling у App list дастаткова дадаць subaka.exe{' '}
                         <span className="block mt-1">
-                          для працы з Корпусам афлайн можна спампаваць файл &quot;korpus.parquet&quot; па спасылцы{' '}
+                          Для працы з Корпусам афлайн можна спампаваць файл &quot;korpus.parquet&quot; па спасылцы{' '}
                           <a
                             href="https://huggingface.co/datasets/alex73/bnkorpus/resolve/main/korpus.parquet?download=true"
                             target="_blank"
@@ -222,8 +222,7 @@ export const FormatHelpModal: React.FC<FormatHelpModalProps> = ({
                       <span className="text-slate-950 dark:text-slate-100 font-bold select-all bg-slate-100 dark:bg-slate-900/90 px-1 py-0.5 rounded border border-slate-300 dark:border-slate-800 inline-block">{desktopStorage?.cache_dir || desktopStorage?.temp_dir || '%TEMP%\\subaka_*'}</span>
                       <span className="text-slate-950 dark:text-slate-100 font-bold select-all bg-slate-100 dark:bg-slate-900/90 px-1 py-0.5 rounded border border-slate-300 dark:border-slate-800 inline-block">{desktopStorage?.app_data_dir || '%LOCALAPPDATA%\\com.subaka.desktop'}</span>
                       <span className="text-slate-700 dark:text-slate-300 text-[10.5px] block font-sans mt-0.5 font-medium break-normal">
-                        Часовыя і прамежкавыя файлы (IndexedDB і LocalStorage профілю WebView2, карткі, налады, гласарый). Ачышчаюцца кнопкай «Ачысціць усё» без выдалення баз, гласарыя, API ключа і назвы праекта.
-                        Дадатковая інфармацыя: Калі выкарыстоўваецца VPN Split Tunneling у App list дастаткова дадаць subaka.exe
+                        Часовыя і прамежкавыя файлы (IndexedDB і LocalStorage профілю WebView2, карткі, налады, гласарый). Ачышчаюцца кнопкай «Ачысціць усё» без выдалення баз, гласарыя, API ключа і назвы праекта.                        
                       </span>
                     </div>
                   </div>
