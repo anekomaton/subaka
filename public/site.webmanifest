@@ -1,0 +1,27 @@
+{
+  "name": "SUBaka (Субака) — Беларускамоўны рэдактар субцітраў",
+  "short_name": "SUBaka",
+  "description": "Бясплатны беларускамоўны рэдактар субцітраў SRT і ASS з AI-перакладам, праверкай правапісу, GrammarDB, Verbum.by, транскрыпцыяй BelG2P і агучкай (TTS).",
+  "lang": "be",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#0f1021",
+  "background_color": "#0f1021",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

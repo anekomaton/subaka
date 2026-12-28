@@ -853,7 +853,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.title = `SUBaka`;
+    document.title = `SUBaka (Субака) — Беларускамоўны рэдактар субцітраў`;
   }, []);
 
   const handleToggleTheme = () => {
